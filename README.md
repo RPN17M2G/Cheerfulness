@@ -12,29 +12,50 @@ Cheerfulness reads your Garmin watch's Stress and Body Battery sensors to classi
 
 Key Features:
 
-- Smart Biometrics: Adapts instantly to your current physical state or allows manual mood override.
+- Smart Biometrics: Compares your current stress and body battery against your own half-hour-of-day baseline, so "high energy at 8am" is judged against your normal 8am - not a fixed threshold. A manual override and an absolute-threshold mode are always available.
 - Massive Offline Library: Features 64,000 curated quotes stored directly on your watch - no phone connection needed. Giving you around 60 years of daily inspiration right on your wrist.
 - The "Chaos Roll": Includes a 3% chance for a randomized quote to give you unexpected, fresh perspectives.
+- Mood Caption + "Why This Mood?": A one-line caption explains the mood without shrinking the quote, and a detail view shows the full sentence plus the numbers behind it.
+- Battery Friendly: All baseline learning happens lazily when you open the widget. There is no background service, timer, or polling.
 
 Built in the Open. Completely free to use, no ads, and 100% open source.
 
 ## How It Works
 
-Each time you open the widget, Cheerfulness evaluates the last 10 minutes of your biometric data and classifies your state into one of four quadrants:
+Each time you open the widget, Cheerfulness reads the last 10 minutes of your stress and body battery data and compares it to your own recent history for the same half-hour of the day:
 
-| Mood | Stress | Body Battery | Content |
-|------|--------|-------------|---------|
-| **Wired** | High | High | Tactical, sharp, execution-focused |
-| **Prime** | Low | High | Expansive, visionary, proactive |
-| **Burnout** | High | Low | Grounding, resilient, compassionate |
-| **Resting** | Low | Low | Restorative, calm, validating |
+| Mood | Stress vs. your baseline | Body Battery vs. your baseline | Content |
+|------|--------------------------|-------------------------------|---------|
+| **Wired** | Higher | Higher | Tactical, sharp, execution-focused |
+| **Prime** | Lower | Higher | Expansive, visionary, proactive |
+| **Burnout** | Higher | Lower | Grounding, resilient, compassionate |
+| **Resting** | Lower | Lower | Restorative, calm, validating |
 
-A 3% chaos roll occasionally serves a quote from a random mood to introduce fresh perspectives. Evaluation is cached for 5 minutes to avoid redundant sensor reads.
+The energy axis also carries a gentle time-of-day prior: being above your baseline is easier to reach in the morning and harder late in the evening. That preserves the natural rhythm - most mornings lean Wired/Prime, most evenings lean Resting/Burnout - while still letting a genuinely bad morning register as Burnout.
+
+On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first). Each later open folds the newest samples into a per-half-hour exponentially weighted mean and variance. It never compares a reading against itself: the current day and current half-hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
+
+A 3% chaos roll occasionally serves a quote from a random mood to introduce fresh perspectives.
+
+### Mood Captions
+
+Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, half-hour bucket, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, adapts between one and two lines based on measured text width, and never reduces the quote area.
+
+The full sentence is available from **Options → Why This Mood?**, together with current vs. baseline stress, body battery, time of day, and learning confidence. A small orange `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
+
+Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 and clamped to 5–95.
+
+### Modes
+
+- **Time-aware** (default): personal same-time-of-day baseline plus the time prior.
+- **Absolute**: the original fixed thresholds (stress threshold setting, body battery 50). Use this if you prefer a single global rule.
+
+The stress threshold setting is still the absolute anchor used when no personal baseline exists yet.
 
 ### Controls
 
 - **UP/DOWN** - Scroll quote text vertically
-- **SELECT** - Open menu: advance to next quote, force-select a mood, or adjust stress threshold
+- **SELECT** - Open menu: next quote, "Why This Mood?", force a mood, stress threshold, mood mode, or reset the learned baseline
 - The widget appears in the watch face scroll loop via `GlanceView`
 
 ## Architecture
@@ -53,18 +74,31 @@ Per-mood counts are unequal - the Python pipeline dynamically sets each mood's t
 source/
   CheerfulnessApp.mc              - App entry point (extends AppBase)
   Core/
-    Biometrics.mc                   - Stress/BB evaluation + 3% chaos roll
+    Biometrics.mc                   - Orchestration: time-aware + absolute paths, chaos roll
+    MoodModel.mc                    - Pure baseline math, time prior, hysteresis, classification
+    MoodBaseline.mc                 - Storage + lazy SensorHistory backfill and folding
+    MoodDescription.mc              - Caption selection, formatting, persistence, special states
+    MoodDescriptions.mc             - Generated approved copy tables (do not edit)
     Mood.mc                         - Mood enum, labels, bitmap IDs
     QuoteEngine.mc                  - Random quote picker with shard scanning
     ShardIndex.mc                   - Auto-generated ResourceId lookup table
   UI/
-    CheerfulnessView.mc           - 30/70 viewport with mood photo + TextArea
+    CheerfulnessView.mc           - 30/70 viewport with mood photo, caption plate + TextArea
     CheerfulnessDelegate.mc       - UP/DOWN scroll, SELECT menu trigger
-    CheerfulnessMenuDelegate.mc   - Menu2 handler (advance, force mood)
+    CheerfulnessMenuDelegate.mc   - Menu2 handler (advance, why-this-mood, force mood, settings)
+    MoodDetailView.mc             - Full sentence + metrics behind the current mood
     CheerfulnessGlanceView.mc     - Title text for watch face glance loop
+test/
+    MoodModelTest.mc                - Unit tests for the pure mood math
+    MoodDescriptionTest.mc          - Caption selection, rounding, truthfulness, special states
 scripts/
+    build_descriptions.py           - Validate approved copy + generate MoodDescriptions.mc
+    build_review_sheet.py           - Render content/mood_descriptions_review.md from JSON
     build_shards.py                 - Pipeline: extract + pack + index
     extract_quotes.py               - Keyword-score 286K quotes into 4 moods
+content/
+    mood_descriptions.json          - Source of truth for caption copy and approvals
+    mood_descriptions_review.md     - Generated review sheet
 resources/
     quotes/*.json                   - 642 JSON string shard files
     drawables/*.png                 - 4 mood photos + launcher icon
@@ -85,6 +119,15 @@ python scripts/build_shards.py
 ```
 
 Downloads the quotes database on first run (~114 MB, cached in `%TEMP%`), extracts ~64K quotes scored by mood keywords, and generates the JSON shard files + `resources/resources.xml` + `source/Core/ShardIndex.mc`.
+
+### Mood Copy
+
+```bash
+python scripts/build_descriptions.py
+python scripts/build_review_sheet.py
+```
+
+`content/mood_descriptions.json` is the source of truth. The first command validates every approved entry (10–20 per mood, length limits, placeholder validity, direction truthfulness) and regenerates `source/Core/MoodDescriptions.mc`. Only `approved: true` entries are compiled. The second command refreshes the review sheet so its checkboxes and sentence text match the JSON.
 
 ### Compile
 

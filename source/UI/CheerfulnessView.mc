@@ -9,6 +9,8 @@ class CheerfulnessView extends WatchUi.View {
     var moodId as Number;
     var isMoodForced as Boolean;
     var displayQuote as String;
+    var descriptionText as String;
+    var descriptionShort as String;
 
     private const SCROLL_STEP = 25;
     private const SCROLL_MAX_OFFSET = -600;
@@ -19,6 +21,8 @@ class CheerfulnessView extends WatchUi.View {
     private const SHADOW_OFFSET = 1;
     private const CHAOS_INDICATOR_RIGHT_MARGIN = 8;
     private const CHAOS_INDICATOR_Y = 4;
+    private const CAPTION_MARGIN = 8;
+    private const CAPTION_PADDING = 2;
 
     function initialize() {
         View.initialize();
@@ -27,22 +31,37 @@ class CheerfulnessView extends WatchUi.View {
         moodId = 0;
         isMoodForced = false;
         displayQuote = "Loading...";
+        descriptionText = "";
+        descriptionShort = "";
     }
 
     function onLayout(deviceContext as Dc) as Void {
     }
 
     function onShow() as Void {
-        if (!isMoodForced) {
+        var forced = isMoodForced;
+        if (!forced) {
             moodId = CoreBiometrics.determineMood();
         }
         isMoodForced = false;
 
+        refreshDescription(forced);
         CoreQuoteEngine.initialize(moodId);
         loadBitmap(moodId);
         displayQuote = CoreQuoteEngine.activeQuote;
         scrollOffset = 0;
         WatchUi.requestUpdate();
+    }
+
+    function refreshDescription(forced as Boolean) as Void {
+        CoreMoodDescription.refresh(
+            moodId,
+            forced,
+            CoreBiometrics.isChaotic(),
+            CoreBiometrics.lastSnapshot()
+        );
+        descriptionText = CoreMoodDescription.activeText;
+        descriptionShort = CoreMoodDescription.activeShort;
     }
 
     function onHide() as Void {
@@ -68,6 +87,7 @@ class CheerfulnessView extends WatchUi.View {
         if (activeBitmap != null) {
             deviceContext.drawBitmap(0, 0, activeBitmap);
         }
+        drawCaptionPlate(deviceContext, screenWidth, splitY);
         drawMoodBanner(deviceContext, screenWidth);
         deviceContext.clearClip();
 
@@ -89,6 +109,46 @@ class CheerfulnessView extends WatchUi.View {
         deviceContext.clearClip();
     }
 
+    private function drawCaptionPlate(
+        deviceContext as Dc,
+        screenWidth as Number,
+        splitY as Number
+    ) as Void {
+        var text = descriptionShort;
+        if (text == null or text.length() == 0) {
+            return;
+        }
+
+        var availableWidth = screenWidth - CAPTION_MARGIN * 2;
+        var lineHeight = deviceContext.getFontHeight(Graphics.FONT_XTINY);
+        var textWidth = deviceContext.getTextWidthInPixels(
+            text, Graphics.FONT_XTINY
+        );
+        var lines = textWidth <= availableWidth ? 1 : 2;
+        var plateHeight = lines * lineHeight + 4;
+        var plateY = splitY - plateHeight;
+        if (plateY < 0) {
+            plateY = 0;
+        }
+
+        deviceContext.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
+        deviceContext.fillRectangle(0, plateY, screenWidth, plateHeight);
+
+        deviceContext.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+        deviceContext.drawLine(0, plateY, screenWidth, plateY);
+
+        var area = new WatchUi.TextArea({
+            :text => text,
+            :color => Graphics.COLOR_WHITE,
+            :font => [Graphics.FONT_XTINY],
+            :locX => WatchUi.LAYOUT_HALIGN_CENTER,
+            :locY => plateY + CAPTION_PADDING,
+            :width => availableWidth,
+            :height => plateHeight - CAPTION_PADDING
+        });
+        area.draw(deviceContext);
+    }
+
     private function drawMoodBanner(
         deviceContext as Dc,
         screenWidth as Number
@@ -104,14 +164,26 @@ class CheerfulnessView extends WatchUi.View {
         );
 
         if (CoreBiometrics.isChaotic()) {
-            drawShadowedText(
-                deviceContext,
-                screenWidth - CHAOS_INDICATOR_RIGHT_MARGIN,
-                CHAOS_INDICATOR_Y,
-                Graphics.FONT_XTINY, "~",
-                Graphics.COLOR_LT_GRAY, Graphics.COLOR_BLACK,
-                true
+            var chaosText = "CHAOS";
+            var chaosWidth = deviceContext.getTextWidthInPixels(
+                chaosText, Graphics.FONT_XTINY
             );
+            var labelWidth = deviceContext.getTextWidthInPixels(
+                label, Graphics.FONT_SMALL
+            );
+            var chaosLeft = screenWidth - CHAOS_INDICATOR_RIGHT_MARGIN - chaosWidth;
+            var labelRight = centerX + labelWidth / 2;
+
+            if (chaosLeft > labelRight + 4) {
+                drawShadowedText(
+                    deviceContext,
+                    screenWidth - CHAOS_INDICATOR_RIGHT_MARGIN,
+                    CHAOS_INDICATOR_Y,
+                    Graphics.FONT_XTINY, chaosText,
+                    Graphics.COLOR_ORANGE, Graphics.COLOR_BLACK,
+                    true
+                );
+            }
         }
     }
 

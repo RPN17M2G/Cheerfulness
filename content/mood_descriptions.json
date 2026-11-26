@@ -1,0 +1,490 @@
+{
+  "version": 2,
+  "notes": "Source of truth for phase 2 mood descriptions. Only entries with approved=true are compiled into the app. 'short' is the caption shown on the photo plate on every screen size; it adapts between one and two lines. 'text' is the full sentence shown only in the Why This Mood? detail view. direction refers to the emphasis axis (stress for emphasis=stress/both, energy for emphasis=energy). energyDirection is required for emphasis=both.",
+  "timeOfDayBuckets": {
+    "morning": [
+      10,
+      23
+    ],
+    "afternoon": [
+      24,
+      33
+    ],
+    "evening": [
+      34,
+      43
+    ],
+    "night": [
+      44,
+      47,
+      0,
+      9
+    ]
+  },
+  "moods": {
+    "resting": [
+      {
+        "id": "resting_stress_down_01",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "You're {stressDropPct}% more relaxed than usual for {timeOfDay} — enjoy it!",
+        "short": "{stressDropPct}% more relaxed — enjoy!",
+        "approved": true
+      },
+      {
+        "id": "resting_stress_down_02",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "{stressDropPct}% less tension than your {timeOfDay} norm. Nice work!",
+        "short": "{stressDropPct}% less tension. Nice!",
+        "approved": true
+      },
+      {
+        "id": "resting_stress_down_03",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "Stress is {stressDropPct}% below your {timeOfDay} baseline. Enjoy the calm!",
+        "short": "{stressDropPct}% calmer — enjoy the calm!",
+        "approved": true
+      },
+      {
+        "id": "resting_stress_down_04",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "Calmer than most {timeOfDay}s by {stressDropPct}%. You've earned this!",
+        "short": "{stressDropPct}% calmer — you earned it!",
+        "approved": true
+      },
+      {
+        "id": "resting_energy_down_01",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Battery is {bbDropPct}% below your {timeOfDay} baseline — recharge time!",
+        "short": "{bbDropPct}% low — recharge time!",
+        "approved": true
+      },
+      {
+        "id": "resting_energy_down_02",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "{bbDropPct}% lower charge than usual for {timeOfDay}. Rest up!",
+        "short": "{bbDropPct}% low — rest up!",
+        "approved": true
+      },
+      {
+        "id": "resting_energy_down_03",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Running {bbDropPct}% under your {timeOfDay} energy. Refuel and reset!",
+        "short": "{bbDropPct}% low — refuel and reset!",
+        "approved": true
+      },
+      {
+        "id": "resting_energy_down_04",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Low battery for this hour: {bbDropPct}% below baseline. Take the hint!",
+        "short": "{bbDropPct}% low — take the hint!",
+        "approved": true
+      },
+      {
+        "id": "resting_both_down_01",
+        "emphasis": "both",
+        "direction": "down",
+        "energyDirection": "down",
+        "text": "Calm and low: stress {stressDropPct}% down, battery {bbDropPct}% down. Rest well!",
+        "short": "Calm and low — rest well!",
+        "approved": true
+      },
+      {
+        "id": "resting_both_down_02",
+        "emphasis": "both",
+        "direction": "down",
+        "energyDirection": "down",
+        "text": "Quiet system: {stressDropPct}% less stress, {bbDropPct}% less charge. Enjoy the lull!",
+        "short": "Quiet system — enjoy the lull!",
+        "approved": true
+      },
+      {
+        "id": "resting_neutral_01",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A calm read for your {timeOfDay}. Nothing to fix — nice!",
+        "short": "Calm read — nothing to fix!",
+        "approved": true
+      },
+      {
+        "id": "resting_neutral_02",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "Well done staying calm this {timeOfDay}. Keep that streak alive!",
+        "short": "Calm streak — keep it alive!",
+        "approved": true
+      },
+      {
+        "id": "resting_neutral_03",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A steady, restful {timeOfDay}. Rest is productive — own it!",
+        "short": "Restful hour — own it!",
+        "approved": true
+      },
+      {
+        "id": "resting_learning_01",
+        "emphasis": "learning",
+        "direction": "any",
+        "text": "Still learning your {timeOfDay} rhythm. Rest when you can — you've got this!",
+        "short": "Learning your rhythm — rest up!",
+        "approved": true
+      }
+    ],
+    "prime": [
+      {
+        "id": "prime_stress_down_01",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "You're {stressDropPct}% calmer than your usual {timeOfDay}. Use that edge!",
+        "short": "{stressDropPct}% calmer — use that edge!",
+        "approved": true
+      },
+      {
+        "id": "prime_stress_down_02",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "{stressDropPct}% less stress than your {timeOfDay} norm. Go make it count!",
+        "short": "{stressDropPct}% less stress — go!",
+        "approved": true
+      },
+      {
+        "id": "prime_stress_down_03",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "Stress is {stressDropPct}% below baseline for {timeOfDay}. Prime time — go!",
+        "short": "{stressDropPct}% calmer — prime time!",
+        "approved": true
+      },
+      {
+        "id": "prime_stress_down_04",
+        "emphasis": "stress",
+        "direction": "down",
+        "text": "Calmer by {stressDropPct}% this {timeOfDay}. Take the win and run with it!",
+        "short": "{stressDropPct}% calmer — run with it!",
+        "approved": true
+      },
+      {
+        "id": "prime_energy_up_01",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "Battery is {bbRisePct}% above your {timeOfDay} baseline. You're charged up!",
+        "short": "{bbRisePct}% charged — go!",
+        "approved": true
+      },
+      {
+        "id": "prime_energy_up_02",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "{bbRisePct}% more charge than usual for {timeOfDay}. Put it to work!",
+        "short": "{bbRisePct}% more charge — use it!",
+        "approved": true
+      },
+      {
+        "id": "prime_energy_up_03",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "You're {bbRisePct}% ahead on energy for this hour. Make it count!",
+        "short": "{bbRisePct}% ahead — make it count!",
+        "approved": true
+      },
+      {
+        "id": "prime_energy_up_04",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "Charged {bbRisePct}% above your {timeOfDay} norm. Go get it!",
+        "short": "{bbRisePct}% charged — go get it!",
+        "approved": true
+      },
+      {
+        "id": "prime_both_down_up_01",
+        "emphasis": "both",
+        "direction": "down",
+        "energyDirection": "up",
+        "text": "Calm and charged: stress {stressDropPct}% down, battery {bbRisePct}% up. Ride it!",
+        "short": "Calm and charged — ride it!",
+        "approved": true
+      },
+      {
+        "id": "prime_both_down_up_02",
+        "emphasis": "both",
+        "direction": "down",
+        "energyDirection": "up",
+        "text": "{stressDropPct}% less stress, {bbRisePct}% more battery than usual. Own the day!",
+        "short": "Less stress, more charge — own it!",
+        "approved": true
+      },
+      {
+        "id": "prime_neutral_01",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A steady, capable read for your {timeOfDay}. You're ready!",
+        "short": "Steady and ready — go!",
+        "approved": true
+      },
+      {
+        "id": "prime_neutral_02",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A calm, charged {timeOfDay}. Well done — now go do something great!",
+        "short": "Calm and charged — well done!",
+        "approved": true
+      },
+      {
+        "id": "prime_neutral_03",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "Your {timeOfDay} looks balanced. Ready when you are — let's go!",
+        "short": "Balanced — ready when you are!",
+        "approved": true
+      },
+      {
+        "id": "prime_learning_01",
+        "emphasis": "learning",
+        "direction": "any",
+        "text": "Still learning your {timeOfDay} rhythm. Good window — make the most of it!",
+        "short": "Learning your rhythm — go for it!",
+        "approved": true
+      }
+    ],
+    "burnout": [
+      {
+        "id": "burnout_stress_up_01",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "Stress is {stressRisePct}% above your usual {timeOfDay}. Ease off — you've got this!",
+        "short": "{stressRisePct}% high — ease off!",
+        "approved": true
+      },
+      {
+        "id": "burnout_stress_up_02",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "{stressRisePct}% more tension than your {timeOfDay} norm. Breathe — one thing at a time!",
+        "short": "{stressRisePct}% more tension — breathe!",
+        "approved": true
+      },
+      {
+        "id": "burnout_stress_up_03",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "You're {stressRisePct}% above baseline stress for {timeOfDay}. Slow down and reset!",
+        "short": "{stressRisePct}% high — slow down!",
+        "approved": true
+      },
+      {
+        "id": "burnout_stress_up_04",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "Stress is running {stressRisePct}% high for this hour. Protect your energy!",
+        "short": "{stressRisePct}% high — protect energy!",
+        "approved": true
+      },
+      {
+        "id": "burnout_energy_down_01",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Battery is {bbDropPct}% below your {timeOfDay} baseline. Recharge — you've earned it!",
+        "short": "{bbDropPct}% low — recharge!",
+        "approved": true
+      },
+      {
+        "id": "burnout_energy_down_02",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "{bbDropPct}% lower charge than usual for {timeOfDay}. Rest is a power move!",
+        "short": "{bbDropPct}% low — rest is power!",
+        "approved": true
+      },
+      {
+        "id": "burnout_energy_down_03",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Running {bbDropPct}% under your {timeOfDay} energy. Refuel — future you says thanks!",
+        "short": "{bbDropPct}% low — refuel!",
+        "approved": true
+      },
+      {
+        "id": "burnout_energy_down_04",
+        "emphasis": "energy",
+        "direction": "down",
+        "text": "Low battery for this hour: {bbDropPct}% below baseline. Take five — seriously!",
+        "short": "{bbDropPct}% low — take five!",
+        "approved": true
+      },
+      {
+        "id": "burnout_both_up_down_01",
+        "emphasis": "both",
+        "direction": "up",
+        "energyDirection": "down",
+        "text": "Stress {stressRisePct}% up, battery {bbDropPct}% down this {timeOfDay}. Be gentle!",
+        "short": "Stress up, battery down — be gentle!",
+        "approved": true
+      },
+      {
+        "id": "burnout_both_up_down_02",
+        "emphasis": "both",
+        "direction": "up",
+        "energyDirection": "down",
+        "text": "Heavy load: {stressRisePct}% more stress, {bbDropPct}% less charge. One step at a time!",
+        "short": "Heavy load — one step at a time!",
+        "approved": true
+      },
+      {
+        "id": "burnout_neutral_01",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A harder-than-usual {timeOfDay}. Go gently — small steps still count!",
+        "short": "Harder hour — go gently!",
+        "approved": true
+      },
+      {
+        "id": "burnout_neutral_02",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "You're carrying a lot this {timeOfDay}. Be kind to yourself — you're doing enough!",
+        "short": "Carrying a lot — be kind to you!",
+        "approved": true
+      },
+      {
+        "id": "burnout_neutral_03",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "This {timeOfDay} is asking a lot. Breathe — you don't have to do it all!",
+        "short": "Asking a lot — breathe!",
+        "approved": true
+      },
+      {
+        "id": "burnout_learning_01",
+        "emphasis": "learning",
+        "direction": "any",
+        "text": "Still learning your {timeOfDay} rhythm. Take the pressure off — rest is data too!",
+        "short": "Learning your rhythm — rest is data!",
+        "approved": true
+      }
+    ],
+    "wired": [
+      {
+        "id": "wired_stress_up_01",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "Stress is {stressRisePct}% above your usual {timeOfDay}. Channel it — you've got fuel!",
+        "short": "{stressRisePct}% high — channel it!",
+        "approved": true
+      },
+      {
+        "id": "wired_stress_up_02",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "{stressRisePct}% more tension than your {timeOfDay} norm. Aim it at one thing!",
+        "short": "{stressRisePct}% more tension — aim it!",
+        "approved": true
+      },
+      {
+        "id": "wired_stress_up_03",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "You're {stressRisePct}% above baseline stress for {timeOfDay}. Turn it into drive!",
+        "short": "{stressRisePct}% high — make it drive!",
+        "approved": true
+      },
+      {
+        "id": "wired_stress_up_04",
+        "emphasis": "stress",
+        "direction": "up",
+        "text": "Stress is running {stressRisePct}% high this hour. Use the edge — don't let it use you!",
+        "short": "{stressRisePct}% high — use the edge!",
+        "approved": true
+      },
+      {
+        "id": "wired_energy_up_01",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "Battery is {bbRisePct}% above your {timeOfDay} baseline. Ride the wave!",
+        "short": "{bbRisePct}% charged — ride the wave!",
+        "approved": true
+      },
+      {
+        "id": "wired_energy_up_02",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "{bbRisePct}% more charge than usual for {timeOfDay}. Go make something happen!",
+        "short": "{bbRisePct}% more charge — go!",
+        "approved": true
+      },
+      {
+        "id": "wired_energy_up_03",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "You're {bbRisePct}% ahead on energy for this hour. Point it at what matters!",
+        "short": "{bbRisePct}% ahead — point it well!",
+        "approved": true
+      },
+      {
+        "id": "wired_energy_up_04",
+        "emphasis": "energy",
+        "direction": "up",
+        "text": "Charged {bbRisePct}% above your {timeOfDay} norm. Big energy — aim it well!",
+        "short": "{bbRisePct}% charged — aim it well!",
+        "approved": true
+      },
+      {
+        "id": "wired_both_up_up_01",
+        "emphasis": "both",
+        "direction": "up",
+        "energyDirection": "up",
+        "text": "Charged and switched on: stress {stressRisePct}% up, battery {bbRisePct}% up. Go!",
+        "short": "Charged and switched on — go!",
+        "approved": true
+      },
+      {
+        "id": "wired_both_up_up_02",
+        "emphasis": "both",
+        "direction": "up",
+        "energyDirection": "up",
+        "text": "{stressRisePct}% more stress, {bbRisePct}% more battery than usual. Channel the buzz!",
+        "short": "More stress, more charge — channel it!",
+        "approved": true
+      },
+      {
+        "id": "wired_neutral_01",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A lively read for your {timeOfDay}. Channel it — you're on!",
+        "short": "Lively hour — you're on!",
+        "approved": true
+      },
+      {
+        "id": "wired_neutral_02",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "Lots of energy this {timeOfDay}. Point it at one thing and go!",
+        "short": "Big energy — point it at one thing!",
+        "approved": true
+      },
+      {
+        "id": "wired_neutral_03",
+        "emphasis": "neutral",
+        "direction": "any",
+        "text": "A switched-on {timeOfDay}. Aim it well — momentum is yours!",
+        "short": "Switched on — aim it well!",
+        "approved": true
+      },
+      {
+        "id": "wired_learning_01",
+        "emphasis": "learning",
+        "direction": "any",
+        "text": "Still learning your {timeOfDay} rhythm. Ride the energy — you're warming up!",
+        "short": "Learning your rhythm — ride it!",
+        "approved": true
+      }
+    ]
+  }
+}

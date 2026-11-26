@@ -2,12 +2,17 @@
     <string id="AppName">Cheerfulness</string>
     <string id="MenuTitle">Options</string>
     <string id="NextQuote">Next Quote</string>
+    <string id="WhyThisMood">Why This Mood?</string>
     <string id="SelectMood">Select Mood</string>
     <string id="MoodWiredLabel">Wired</string>
     <string id="MoodPrimeLabel">Prime</string>
     <string id="MoodBurnoutLabel">Burnout</string>
     <string id="MoodRestingLabel">Resting</string>
     <string id="StressThresholdLabel">Stress Threshold</string>
+    <string id="MoodModeLabel">Mood Mode</string>
+    <string id="MoodModeTime">Time-aware</string>
+    <string id="MoodModeAbsolute">Absolute</string>
+    <string id="ResetBaselineLabel">Reset Learned Baseline</string>
 
     <!-- Quote Shards (JSON strings) -->
     <jsonData id="bin_resting_0" filename="quotes/bin_resting_0.json" />

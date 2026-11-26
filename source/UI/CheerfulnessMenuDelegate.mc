@@ -20,10 +20,16 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
 
         if (identifier.equals(:next_quote)) {
             onNextQuote();
+        } else if (identifier.equals(:why_this_mood)) {
+            onWhyThisMood();
         } else if (identifier.equals(:select_mood)) {
             onSelectMood();
         } else if (identifier.equals(:settings)) {
             onSettings();
+        } else if (identifier.equals(:mood_mode)) {
+            onMoodMode();
+        } else if (identifier.equals(:reset_baseline)) {
+            onResetBaseline();
         } else {
             onForceMood(identifier);
         }
@@ -34,6 +40,15 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
         _view.scrollOffset = 0;
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         WatchUi.requestUpdate();
+        return true;
+    }
+
+    private function onWhyThisMood() as Boolean {
+        WatchUi.pushView(
+            new MoodDetailView(),
+            new MoodDetailDelegate(),
+            WatchUi.SLIDE_UP
+        );
         return true;
     }
 
@@ -68,8 +83,11 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
             if (identifier.equals(MOOD_SYMBOLS[index])) {
                 _view.moodId = index;
                 _view.isMoodForced = true;
+                CoreBiometrics.clearChaos();
+                CoreMoodDescription.clear();
                 CoreQuoteEngine.initialize(index);
                 _view.loadBitmap(index);
+                _view.refreshDescription(true);
                 _view.scrollOffset = 0;
                 WatchUi.popView(WatchUi.SLIDE_DOWN);
                 WatchUi.popView(WatchUi.SLIDE_DOWN);
@@ -100,6 +118,64 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
         return true;
     }
 
+    private function onMoodMode() as Boolean {
+        var currentMode = CoreBiometrics.moodMode();
+        var menu = new WatchUi.Menu2({
+            :title => WatchUi.loadResource(Rez.Strings.MoodModeLabel) as String
+        });
+
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.MoodModeTime) as String,
+            currentMode == CoreBiometrics.MODE_TIME ? "(current)" : "",
+            :mode_time, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.MoodModeAbsolute) as String,
+            currentMode == CoreBiometrics.MODE_ABSOLUTE ? "(current)" : "",
+            :mode_absolute, null
+        ));
+
+        WatchUi.pushView(menu, new MoodModeInputDelegate(_view), WatchUi.SLIDE_UP);
+        return true;
+    }
+
+    private function onResetBaseline() as Boolean {
+        CoreMoodBaseline.reset();
+        CoreBiometrics.clearCachedResult();
+        CoreMoodDescription.clear();
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function onBack() {
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}
+
+class MoodModeInputDelegate extends WatchUi.Menu2InputDelegate {
+
+    var _view as CheerfulnessView;
+
+    function initialize(view as CheerfulnessView) {
+        Menu2InputDelegate.initialize();
+        _view = view;
+    }
+
+    function onSelect(item as MenuItem) {
+        var identifier = item.getId() as Symbol;
+        if (identifier.equals(:mode_absolute)) {
+            CoreBiometrics.setMoodMode(CoreBiometrics.MODE_ABSOLUTE);
+        } else {
+            CoreBiometrics.setMoodMode(CoreBiometrics.MODE_TIME);
+        }
+        CoreMoodDescription.clear();
+
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        WatchUi.requestUpdate();
+    }
+
     function onBack() {
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
@@ -117,6 +193,7 @@ class SettingsInputDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as MenuItem) {
         Application.Storage.setValue("stressThreshold", item.getLabel());
         CoreBiometrics.clearCachedResult();
+        CoreMoodDescription.clear();
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         WatchUi.requestUpdate();

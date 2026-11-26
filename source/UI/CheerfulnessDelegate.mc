@@ -32,12 +32,24 @@ class CheerfulnessDelegate extends WatchUi.BehaviorDelegate {
             "", :next_quote, null
         ));
         menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.WhyThisMood) as String,
+            "", :why_this_mood, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
             WatchUi.loadResource(Rez.Strings.SelectMood) as String,
             "", :select_mood, null
         ));
         menu.addItem(new WatchUi.MenuItem(
             WatchUi.loadResource(Rez.Strings.StressThresholdLabel) as String,
             "", :settings, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.MoodModeLabel) as String,
+            "", :mood_mode, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.ResetBaselineLabel) as String,
+            "", :reset_baseline, null
         ));
 
         WatchUi.pushView(menu, new CheerfulnessMenuDelegate(_view), WatchUi.SLIDE_UP);
