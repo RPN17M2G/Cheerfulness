@@ -15,6 +15,14 @@ module CoreMoodBaseline {
     const MAX_SCAN_SECONDS = 604800;
     // Ignore repeated onShow calls within this window.
     const MIN_SCAN_GAP = 60;
+    // Keep each onShow scan under the watchdog. Any remaining history resumes
+    // from the last processed sample on the next open.
+    const SCAN_BUDGET_MS = 500;
+    const SCAN_CHECK_EVERY = 8;
+    const SCAN_ERROR = -1;
+    const SCAN_COMPLETE = 0;
+    const SCAN_CHANGED = 1;
+    const SCAN_PARTIAL = 2;
     // Current stress is the mean of the last ten minutes.
     const CURRENT_WINDOW_SECONDS = 600;
     // SensorHistory query width for the current reading.
@@ -92,10 +100,15 @@ module CoreMoodBaseline {
 
         var stressFrom = _scanStart(_scanFromStress, nowSec);
         if (stressFrom < nowSec) {
-            var stressStatus = _scanStress(
+            var stressResult = _scanStress(
                 stressFrom, nowSec, offset, todayKey, currentBucket
             );
-            if (stressStatus >= 0) {
+            var stressStatus = stressResult[0];
+            if (stressStatus == SCAN_PARTIAL) {
+                _scanFromStress = stressResult[1] + 1;
+                worked = true;
+                changed = true;
+            } else if (stressStatus >= 0) {
                 _scanFromStress = nowSec;
                 worked = true;
                 if (stressStatus > 0) {
@@ -106,10 +119,15 @@ module CoreMoodBaseline {
 
         var bbFrom = _scanStart(_scanFromBB, nowSec);
         if (bbFrom < nowSec) {
-            var bbStatus = _scanBodyBattery(
+            var bbResult = _scanBodyBattery(
                 bbFrom, nowSec, offset, todayKey, currentBucket
             );
-            if (bbStatus >= 0) {
+            var bbStatus = bbResult[0];
+            if (bbStatus == SCAN_PARTIAL) {
+                _scanFromBB = bbResult[1] + 1;
+                worked = true;
+                changed = true;
+            } else if (bbStatus >= 0) {
                 _scanFromBB = nowSec;
                 worked = true;
                 if (bbStatus > 0) {
@@ -275,13 +293,16 @@ module CoreMoodBaseline {
         offset as Number,
         todayKey as Number,
         currentBucket as Number
-    ) as Number {
+    ) as Array<Number> {
         var iterator = _stressIterator(toSec - fromSec);
         if (iterator == null) {
-            return -1;
+            return [SCAN_ERROR, fromSec];
         }
 
         var changed = false;
+        var lastWhen = fromSec - 1;
+        var checked = 0;
+        var deadline = System.getTimer() + SCAN_BUDGET_MS;
         try {
             var sample = iterator.next();
             while (sample != null) {
@@ -289,6 +310,7 @@ module CoreMoodBaseline {
                 if (when > toSec) {
                     break;
                 }
+                lastWhen = when;
                 if (when >= fromSec) {
                     var data = sample.data;
                     if (data != null) {
@@ -307,15 +329,22 @@ module CoreMoodBaseline {
                         }
                     }
                 }
+                checked += 1;
+                if (checked >= SCAN_CHECK_EVERY) {
+                    checked = 0;
+                    if (System.getTimer() >= deadline) {
+                        return [SCAN_PARTIAL, lastWhen];
+                    }
+                }
                 sample = iterator.next();
             }
         } catch (exception) {
             // Keep the cursor when nothing was folded so the window is retried;
             // advance it when samples were folded to avoid double counting.
-            return changed ? 1 : -1;
+            return [changed ? SCAN_PARTIAL : SCAN_ERROR, lastWhen];
         }
 
-        return changed ? 1 : 0;
+        return [changed ? SCAN_CHANGED : SCAN_COMPLETE, toSec];
     }
 
     function _scanBodyBattery(
@@ -324,13 +353,16 @@ module CoreMoodBaseline {
         offset as Number,
         todayKey as Number,
         currentBucket as Number
-    ) as Number {
+    ) as Array<Number> {
         var iterator = _bodyBatteryIterator(toSec - fromSec);
         if (iterator == null) {
-            return -1;
+            return [SCAN_ERROR, fromSec];
         }
 
         var changed = false;
+        var lastWhen = fromSec - 1;
+        var checked = 0;
+        var deadline = System.getTimer() + SCAN_BUDGET_MS;
         try {
             var sample = iterator.next();
             while (sample != null) {
@@ -338,6 +370,7 @@ module CoreMoodBaseline {
                 if (when > toSec) {
                     break;
                 }
+                lastWhen = when;
                 if (when >= fromSec) {
                     var data = sample.data;
                     if (data != null) {
@@ -356,15 +389,22 @@ module CoreMoodBaseline {
                         }
                     }
                 }
+                checked += 1;
+                if (checked >= SCAN_CHECK_EVERY) {
+                    checked = 0;
+                    if (System.getTimer() >= deadline) {
+                        return [SCAN_PARTIAL, lastWhen];
+                    }
+                }
                 sample = iterator.next();
             }
         } catch (exception) {
             // Keep the cursor when nothing was folded so the window is retried;
             // advance it when samples were folded to avoid double counting.
-            return changed ? 1 : -1;
+            return [changed ? SCAN_PARTIAL : SCAN_ERROR, lastWhen];
         }
 
-        return changed ? 1 : 0;
+        return [changed ? SCAN_CHANGED : SCAN_COMPLETE, toSec];
     }
 
     function _stressIterator(seconds as Number) as SensorHistory.SensorHistoryIterator? {
