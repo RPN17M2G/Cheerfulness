@@ -17,8 +17,17 @@ module CoreMoodBaseline {
     const MIN_SCAN_GAP = 60;
     // Keep each onShow scan under the watchdog. Any remaining history resumes
     // from the last processed sample on the next open.
-    const SCAN_BUDGET_MS = 500;
-    const SCAN_CHECK_EVERY = 8;
+    //
+    // The work is bounded by *sample count*, not wall-clock time: the simulator
+    // does not advance System.getTimer() while a callback is running, so a time
+    // budget never fires there and the whole backfill runs in one callback. A
+    // fixed sample cap behaves identically on device and in the simulator.
+    const SCAN_MAX_SAMPLES = 300;
+    // Secondary wall-clock guard, effective on real hardware.
+    const SCAN_BUDGET_MS = 400;
+    // First-ever backfill window. Deliberately smaller than MAX_SCAN_SECONDS so
+    // a cold start finishes in a couple of opens instead of one huge scan.
+    const INITIAL_SCAN_SECONDS = 86400;
     const SCAN_ERROR = -1;
     const SCAN_COMPLETE = 0;
     const SCAN_CHANGED = 1;
@@ -149,11 +158,14 @@ module CoreMoodBaseline {
     }
 
     // Start of the window to scan for one metric. Never looks back more than
-    // MAX_SCAN_SECONDS; a backwards clock jump triggers a bounded rescan.
+    // MAX_SCAN_SECONDS; a cold start uses the smaller INITIAL_SCAN_SECONDS
+    // window so the first backfill stays cheap.
     function _scanStart(lastFrom as Number, nowSec as Number) as Number {
         if (lastFrom <= 0 or lastFrom > nowSec or
             nowSec - lastFrom > MAX_SCAN_SECONDS) {
-            return nowSec - MAX_SCAN_SECONDS;
+            var initial = nowSec - INITIAL_SCAN_SECONDS;
+            var floor = nowSec - MAX_SCAN_SECONDS;
+            return initial > floor ? initial : floor;
         }
         return lastFrom;
     }
@@ -301,7 +313,7 @@ module CoreMoodBaseline {
 
         var changed = false;
         var lastWhen = fromSec - 1;
-        var checked = 0;
+        var processed = 0;
         var deadline = System.getTimer() + SCAN_BUDGET_MS;
         try {
             var sample = iterator.next();
@@ -329,12 +341,12 @@ module CoreMoodBaseline {
                         }
                     }
                 }
-                checked += 1;
-                if (checked >= SCAN_CHECK_EVERY) {
-                    checked = 0;
-                    if (System.getTimer() >= deadline) {
-                        return [SCAN_PARTIAL, lastWhen];
-                    }
+                processed += 1;
+                if (processed >= SCAN_MAX_SAMPLES) {
+                    return [SCAN_PARTIAL, lastWhen];
+                }
+                if (System.getTimer() >= deadline) {
+                    return [SCAN_PARTIAL, lastWhen];
                 }
                 sample = iterator.next();
             }
@@ -361,7 +373,7 @@ module CoreMoodBaseline {
 
         var changed = false;
         var lastWhen = fromSec - 1;
-        var checked = 0;
+        var processed = 0;
         var deadline = System.getTimer() + SCAN_BUDGET_MS;
         try {
             var sample = iterator.next();
@@ -389,12 +401,12 @@ module CoreMoodBaseline {
                         }
                     }
                 }
-                checked += 1;
-                if (checked >= SCAN_CHECK_EVERY) {
-                    checked = 0;
-                    if (System.getTimer() >= deadline) {
-                        return [SCAN_PARTIAL, lastWhen];
-                    }
+                processed += 1;
+                if (processed >= SCAN_MAX_SAMPLES) {
+                    return [SCAN_PARTIAL, lastWhen];
+                }
+                if (System.getTimer() >= deadline) {
+                    return [SCAN_PARTIAL, lastWhen];
                 }
                 sample = iterator.next();
             }
