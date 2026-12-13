@@ -49,10 +49,11 @@ Verify:
 - Opening the widget shows a mood photo banner, a caption plate, a divider line, and a quote
 - The caption plate sits over the photo and leaves the quote area unchanged
 - "Why This Mood?" shows the full sentence plus current vs. baseline stress and battery
-- The orange `CHAOS` badge appears only when the quote came from a chaos roll
+- The white `CHAOS` badge appears only when the quote came from a chaos roll
 - UP/DOWN scroll the quote
 - SELECT opens the Options menu
 - "Next Quote" advances the quote
+- "Main Screen Text" → "Detail only" removes the caption from the photo and leaves the main screen text-free; "Show caption" restores it
 - "Select Mood" → pick a mood forces that mood
 - "Mood Mode" switches between Time-aware (personal same-time baseline) and Absolute (fixed thresholds)
 - "Reset Learned Baseline" clears the learned history and falls back to absolute thresholds
@@ -92,19 +93,19 @@ The output `bin/Cheerfulness.iq` is what you upload to the store.
 | Category | Lifestyle |
 | Type | Widget |
 | Short Description | Motivational quotes matched to your body's real-time stress & energy levels. |
-| Long Description | Cheerfulness reads your Garmin watch's stress and body battery sensors and compares them to your own half-hour-of-day baseline to classify your nervous system into one of four mood quadrants — Wired, Prime, Burnout, or Resting — and serves a relevant motivational quote. A short caption explains the mood without shrinking the quote, and "Why This Mood?" shows the full sentence plus the numbers behind it. A gentle time-of-day prior keeps mornings energising and evenings restful. Features 64,000 curated quotes, fully offline storage, a 3% "chaos roll" for fresh perspectives, manual mood override, and an absolute-threshold mode. All baseline learning happens on-device, only when you open the widget; there is no background service or polling. |
+| Long Description | Cheerfulness reads your Garmin watch's stress and body battery sensors and compares them to your own half-hour-of-day baseline to classify your nervous system into one of four mood quadrants — Wired, Prime, Burnout, or Resting — and serves a relevant motivational quote. A short caption explains the mood without shrinking the quote (and can be hidden from the main screen entirely), and "Why This Mood?" shows the full sentence plus the numbers behind it. A gentle time-of-day prior keeps mornings energising and evenings restful. Features 64,000 curated quotes, fully offline storage, a 3% "chaos roll" for fresh perspectives, manual mood override, and an absolute-threshold mode. All baseline learning happens on-device, only when you open the widget; there is no background service or polling. |
 | Keywords | quotes, motivation, stress, body battery, wellness, mindfulness, inspiration |
 | Supported Languages | English |
 | Min API Level | 5.2.0 |
 | Application Icon | `app_icon.png` |
 | Screenshots (at least 2) | Simulator screenshots showing the main view with a quote visible |
-| Changelog | Initial release — 64,000 quotes across 4 mood states, with time-aware captions and a "Why This Mood?" detail view |
+| Changelog | Initial release — 64,000 quotes across 4 mood states, with time-aware captions, a "Main Screen Text" toggle, and a "Why This Mood?" detail view |
 
 ### Screenshots to Capture
 
 1. **Main view** — mood banner + caption plate + quote visible
 2. **Why This Mood?** — full sentence with current vs. baseline numbers
-3. **Options Menu** — "Next Quote", "Why This Mood?", and "Select Mood" items
+3. **Options Menu** — "Next Quote", "Why This Mood?", "Main Screen Text", and "Select Mood" items
 4. **Mood Selection sub-menu** — the 4 mood options
 5. **Glance view** — appearing in the watch face scroll loop
 6. **Chaos badge** — optional, if a chaos roll triggers while capturing
@@ -142,6 +143,9 @@ A: Yes — run `python scripts/build_shards.py` after modifying the keyword list
 
 **Q: How is the caption under the photo chosen?**
 A: It compares your current stress and body battery to your same-time-of-day baseline, then picks an approved sentence whose direction matches the actual change. Small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 (clamped to 5–95). The short form is used on the photo plate; the full sentence and the underlying numbers are in **Options → Why This Mood?**.
+
+**Q: Can I keep the main screen free of text?**
+A: Yes. Open **Options → Main Screen Text → Detail only**. The main screen then shows only the photo, mood banner, and quote, and the sentence appears exclusively in "Why This Mood?". The choice is remembered across restarts; **Show caption** restores the plate on the photo.
 
 ---
 

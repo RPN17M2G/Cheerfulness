@@ -272,3 +272,63 @@ function testDescriptionApprovedCounts(logger as Test.Logger) as Boolean {
     }
     return true;
 }
+
+(:test)
+function testCaptionOnMainScreenPreference(logger as Test.Logger) as Boolean {
+    var original = CoreBiometrics.captionOnMainScreen();
+
+    CoreBiometrics.setCaptionOnMainScreen(false);
+    Test.assertMessage(
+        !CoreBiometrics.captionOnMainScreen(), "preference turns off"
+    );
+
+    CoreBiometrics.setCaptionOnMainScreen(true);
+    Test.assertMessage(
+        CoreBiometrics.captionOnMainScreen(), "preference turns on"
+    );
+
+    // Clearing the cached description must not reset a display preference.
+    CoreBiometrics.setCaptionOnMainScreen(false);
+    CoreMoodDescription.clear();
+    Test.assertMessage(
+        !CoreBiometrics.captionOnMainScreen(), "preference survives clear()"
+    );
+
+    CoreBiometrics.setCaptionOnMainScreen(original);
+    return true;
+}
+
+(:test)
+function testTextWrapSplitsOnSpaces(logger as Test.Logger) as Boolean {
+    var words = UiTextWrap.splitWords(
+        "Still learning your morning rhythm. Rest when you can!"
+    );
+    Test.assertMessage(words.size() == 9, "splits every word");
+    Test.assertMessage(words[0].equals("Still"), "first word");
+    Test.assertMessage(words[4].equals("rhythm."), "punctuation kept");
+    Test.assertMessage(words[8].equals("can!"), "last word");
+
+    // Runs of spaces collapse instead of producing empty words.
+    Test.assertMessage(UiTextWrap.splitWords("a  b").size() == 2, "collapses");
+    Test.assertMessage(UiTextWrap.splitWords("").size() == 0, "empty text");
+    return true;
+}
+
+(:test)
+function testTextWrapSplitsParagraphs(logger as Test.Logger) as Boolean {
+    // Quotes store the attribution after a blank line; the blank line must
+    // survive so the quote body and the attribution stay visually separate.
+    var parts = UiTextWrap.splitLines("Body text.\n\n- Author, Source");
+    Test.assertMessage(parts.size() == 3, "keeps the blank line");
+    Test.assertMessage(parts[0].equals("Body text."), "body text");
+    Test.assertMessage(parts[1].length() == 0, "blank line is empty");
+    Test.assertMessage(parts[2].equals("- Author, Source"), "attribution");
+
+    var crlf = UiTextWrap.splitLines("a\r\nb");
+    Test.assertMessage(crlf.size() == 2, "crlf splits into two lines");
+    Test.assertMessage(crlf[0].equals("a"), "crlf drops the carriage return");
+    Test.assertMessage(crlf[1].equals("b"), "crlf second line");
+
+    Test.assertMessage(UiTextWrap.splitLines("").size() == 1, "empty text");
+    return true;
+}

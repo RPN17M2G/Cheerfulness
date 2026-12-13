@@ -22,6 +22,8 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
             onNextQuote();
         } else if (identifier.equals(:why_this_mood)) {
             onWhyThisMood();
+        } else if (identifier.equals(:caption_mode)) {
+            onCaptionMode();
         } else if (identifier.equals(:select_mood)) {
             onSelectMood();
         } else if (identifier.equals(:settings)) {
@@ -48,6 +50,29 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
             new MoodDetailView(),
             new MoodDetailDelegate(),
             WatchUi.SLIDE_UP
+        );
+        return true;
+    }
+
+    private function onCaptionMode() as Boolean {
+        var showOnMain = CoreBiometrics.captionOnMainScreen();
+        var menu = new WatchUi.Menu2({
+            :title => WatchUi.loadResource(Rez.Strings.CaptionModeLabel) as String
+        });
+
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.CaptionModeShow) as String,
+            showOnMain ? "(current)" : "",
+            :caption_show, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.CaptionModeDetailOnly) as String,
+            showOnMain ? "" : "(current)",
+            :caption_detail_only, null
+        ));
+
+        WatchUi.pushView(
+            menu, new CaptionModeInputDelegate(_view), WatchUi.SLIDE_UP
         );
         return true;
     }
@@ -146,6 +171,31 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         WatchUi.requestUpdate();
         return true;
+    }
+
+    function onBack() {
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}
+
+class CaptionModeInputDelegate extends WatchUi.Menu2InputDelegate {
+
+    var _view as CheerfulnessView;
+
+    function initialize(view as CheerfulnessView) {
+        Menu2InputDelegate.initialize();
+        _view = view;
+    }
+
+    function onSelect(item as MenuItem) {
+        var identifier = item.getId() as Symbol;
+        CoreBiometrics.setCaptionOnMainScreen(
+            identifier.equals(:caption_show)
+        );
+
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        _view.refreshCaptionSetting();
     }
 
     function onBack() {

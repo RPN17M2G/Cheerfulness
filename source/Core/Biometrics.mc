@@ -16,6 +16,7 @@ module CoreBiometrics {
     const MODE_TIME = 0;
     const MODE_ABSOLUTE = 1;
     const KEY_MODE = "moodMode";
+    const KEY_CAPTION = "captionOnMain";
 
     const SNAP_STRESS = 0;
     const SNAP_MEAN_STRESS = 1;
@@ -78,6 +79,25 @@ module CoreBiometrics {
             // Storage pressure must not break the UI.
         }
         clearCachedResult();
+    }
+
+    // Whether the short sentence is drawn over the photo on the main screen.
+    // When off, the sentence appears only in the "Why This Mood?" detail view,
+    // leaving the main screen as clean as it was before the caption existed.
+    function captionOnMainScreen() as Boolean {
+        var stored = Application.Storage.getValue(KEY_CAPTION);
+        if (stored instanceof Boolean) {
+            return stored as Boolean;
+        }
+        return true;
+    }
+
+    function setCaptionOnMainScreen(enabled as Boolean) as Void {
+        try {
+            Application.Storage.setValue(KEY_CAPTION, enabled);
+        } catch (exception) {
+            // Storage pressure must not break the UI.
+        }
     }
 
     function determineMood() as Number {

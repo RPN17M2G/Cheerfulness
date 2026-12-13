@@ -13,6 +13,9 @@
     <string id="MoodModeTime">Time-aware</string>
     <string id="MoodModeAbsolute">Absolute</string>
     <string id="ResetBaselineLabel">Reset Learned Baseline</string>
+    <string id="CaptionModeLabel">Main Screen Text</string>
+    <string id="CaptionModeShow">Show caption</string>
+    <string id="CaptionModeDetailOnly">Detail only</string>
 
     <!-- Quote Shards (JSON strings) -->
     <jsonData id="bin_resting_0" filename="quotes/bin_resting_0.json" />

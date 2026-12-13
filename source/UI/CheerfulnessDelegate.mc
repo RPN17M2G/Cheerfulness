@@ -36,6 +36,10 @@ class CheerfulnessDelegate extends WatchUi.BehaviorDelegate {
             "", :why_this_mood, null
         ));
         menu.addItem(new WatchUi.MenuItem(
+            WatchUi.loadResource(Rez.Strings.CaptionModeLabel) as String,
+            "", :caption_mode, null
+        ));
+        menu.addItem(new WatchUi.MenuItem(
             WatchUi.loadResource(Rez.Strings.SelectMood) as String,
             "", :select_mood, null
         ));

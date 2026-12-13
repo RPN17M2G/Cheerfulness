@@ -39,9 +39,11 @@ A 3% chaos roll occasionally serves a quote from a random mood to introduce fres
 
 ### Mood Captions
 
-Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, half-hour bucket, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, adapts between one and two lines based on measured text width, and never reduces the quote area.
+Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, half-hour bucket, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, wraps to as many lines as the text needs, and never reduces the quote area. Both the caption and the quote are wrapped to the chord of the round display, so no line hides behind the bezel.
 
-The full sentence is available from **Options → Why This Mood?**, together with current vs. baseline stress, body battery, time of day, and learning confidence. A small orange `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
+The full sentence is always available from **Options → Why This Mood?**, together with current vs. baseline stress, body battery, time of day, and learning confidence. A small white `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
+
+Prefer the original, text-free main screen? **Options → Main Screen Text → Detail only** keeps the sentence exclusively in "Why This Mood?"; **Show caption** (the default) puts the short form back on the photo. Very small displays hide the plate automatically when it would collide with the mood label, and the sentence stays in the detail view.
 
 Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 and clamped to 5–95.
 
@@ -55,7 +57,7 @@ The stress threshold setting is still the absolute anchor used when no personal 
 ### Controls
 
 - **UP/DOWN** - Scroll quote text vertically
-- **SELECT** - Open menu: next quote, "Why This Mood?", force a mood, stress threshold, mood mode, or reset the learned baseline
+- **SELECT** - Open menu: next quote, "Why This Mood?", main screen text, force a mood, stress threshold, mood mode, or reset the learned baseline
 - The widget appears in the watch face scroll loop via `GlanceView`
 
 ## Architecture
@@ -83,10 +85,11 @@ source/
     QuoteEngine.mc                  - Random quote picker with shard scanning
     ShardIndex.mc                   - Auto-generated ResourceId lookup table
   UI/
-    CheerfulnessView.mc           - 30/70 viewport with mood photo, caption plate + TextArea
+    CheerfulnessView.mc           - 30/70 viewport with mood photo, caption plate, chord-wrapped quote
     CheerfulnessDelegate.mc       - UP/DOWN scroll, SELECT menu trigger
-    CheerfulnessMenuDelegate.mc   - Menu2 handler (advance, why-this-mood, force mood, settings)
+    CheerfulnessMenuDelegate.mc   - Menu2 handler (advance, why-this-mood, caption mode, settings)
     MoodDetailView.mc             - Full sentence + metrics behind the current mood
+    TextWrap.mc                   - Word splitting and greedy wrapping for the UI
     CheerfulnessGlanceView.mc     - Title text for watch face glance loop
 test/
     MoodModelTest.mc                - Unit tests for the pure mood math
