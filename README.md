@@ -12,7 +12,7 @@ Cheerfulness reads your Garmin watch's Stress and Body Battery sensors to classi
 
 Key Features:
 
-- Smart Biometrics: Compares your current stress and body battery against your own hour-of-day baseline, so "high energy at 8am" is judged against your normal 8am - not a fixed threshold. A manual override and an absolute-threshold mode are always available.
+- Smart Biometrics: Compares your current stress and body battery against your own half-hour-of-day baseline, so "high energy at 8am" is judged against your normal 8am - not a fixed threshold. A manual override and an absolute-threshold mode are always available.
 - Massive Offline Library: Features 64,000 curated quotes stored directly on your watch - no phone connection needed. Giving you around 60 years of daily inspiration right on your wrist.
 - The "Chaos Roll": Includes a 3% chance for a randomized quote to give you unexpected, fresh perspectives.
 - Mood Caption + "Why This Mood?": A one-line caption explains the mood without shrinking the quote, and a detail view shows the full sentence plus the numbers behind it.
@@ -22,7 +22,7 @@ Built in the Open. Completely free to use, no ads, and 100% open source.
 
 ## How It Works
 
-Each time you open the widget, Cheerfulness reads the last 10 minutes of your stress and body battery data and compares it to your own recent history for the same hour of the day:
+Each time you open the widget, Cheerfulness reads the last 10 minutes of your stress and body battery data and compares it to your own recent history for the same half-hour of the day:
 
 | Mood | Stress vs. your baseline | Body Battery vs. your baseline | Content |
 |------|--------------------------|-------------------------------|---------|
@@ -33,19 +33,19 @@ Each time you open the widget, Cheerfulness reads the last 10 minutes of your st
 
 The energy axis also carries a gentle time-of-day prior: being above your baseline is easier to reach in the morning and harder late in the evening. That preserves the natural rhythm - most mornings lean Wired/Prime, most evenings lean Resting/Burnout - while still letting a genuinely bad morning register as Burnout.
 
-On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first). Each later open folds the newest samples into a per-hour exponentially weighted mean and variance, learned separately for stress and body battery. The expected value for the current time is interpolated between neighbouring hour buckets, so 22:05 is compared against your usual 22:05 — not against the whole 22:00 hour, and never against a morning or afternoon baseline. It never compares a reading against itself: the current day and current hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
+On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first). Each later open folds the newest samples into a per-half-hour exponentially weighted mean and variance. It never compares a reading against itself: the current day and current half-hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
 
 A 3% chaos roll occasionally serves a quote from a random mood to introduce fresh perspectives.
 
 ### Mood Captions
 
-Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, hour, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, wraps to as many lines as the text needs, and never reduces the quote area. Both the caption and the quote are wrapped to the chord of the round display, so no line hides behind the bezel.
+Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, half-hour bucket, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, wraps to as many lines as the text needs, and never reduces the quote area. Both the caption and the quote are wrapped to the chord of the round display, so no line hides behind the bezel.
 
 The full sentence is always available from **Options → Why This Mood?**, together with current vs. baseline stress, body battery, time of day, and learning confidence. A small white `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
 
 Prefer the original, text-free main screen? **Options → Main Screen Text → Detail only** keeps the sentence exclusively in "Why This Mood?"; **Show caption** (the default) puts the short form back on the photo. Very small displays hide the plate automatically when it would collide with the mood label, and the sentence stays in the detail view.
 
-Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are percentage-point differences on the 0–100 scale, rounded to the nearest 5 and clamped to 5–95, and are only claimed once that metric's baseline has at least two days of observations behind it.
+Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 and clamped to 5–95.
 
 ### Modes
 

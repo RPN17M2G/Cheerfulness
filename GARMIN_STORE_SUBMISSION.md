@@ -93,7 +93,7 @@ The output `bin/Cheerfulness.iq` is what you upload to the store.
 | Category | Lifestyle |
 | Type | Widget |
 | Short Description | Motivational quotes matched to your body's real-time stress & energy levels. |
-| Long Description | Cheerfulness reads your Garmin watch's stress and body battery sensors and compares them to your own hour-of-day baseline to classify your nervous system into one of four mood quadrants — Wired, Prime, Burnout, or Resting — and serves a relevant motivational quote. A short caption explains the mood without shrinking the quote (and can be hidden from the main screen entirely), and "Why This Mood?" shows the full sentence plus the numbers behind it. A gentle time-of-day prior keeps mornings energising and evenings restful. Features 64,000 curated quotes, fully offline storage, a 3% "chaos roll" for fresh perspectives, manual mood override, and an absolute-threshold mode. All baseline learning happens on-device, only when you open the widget; there is no background service or polling. |
+| Long Description | Cheerfulness reads your Garmin watch's stress and body battery sensors and compares them to your own half-hour-of-day baseline to classify your nervous system into one of four mood quadrants — Wired, Prime, Burnout, or Resting — and serves a relevant motivational quote. A short caption explains the mood without shrinking the quote (and can be hidden from the main screen entirely), and "Why This Mood?" shows the full sentence plus the numbers behind it. A gentle time-of-day prior keeps mornings energising and evenings restful. Features 64,000 curated quotes, fully offline storage, a 3% "chaos roll" for fresh perspectives, manual mood override, and an absolute-threshold mode. All baseline learning happens on-device, only when you open the widget; there is no background service or polling. |
 | Keywords | quotes, motivation, stress, body battery, wellness, mindfulness, inspiration |
 | Supported Languages | English |
 | Min API Level | 5.2.0 |
@@ -142,7 +142,7 @@ A: The widget requires stress and body battery sensors. Entry-level and older wa
 A: Yes — run `python scripts/build_shards.py` after modifying the keyword lists in `scripts/extract_quotes.py`.
 
 **Q: How is the caption under the photo chosen?**
-A: It compares your current stress and body battery to your same-time-of-day baseline, then picks an approved sentence whose direction matches the actual change. Small deviations fall back to neutral copy, and percentages are percentage-point differences on the 0–100 scale, rounded to the nearest 5 (clamped to 5–95). The short form is used on the photo plate; the full sentence and the underlying numbers are in **Options → Why This Mood?**.
+A: It compares your current stress and body battery to your same-time-of-day baseline, then picks an approved sentence whose direction matches the actual change. Small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 (clamped to 5–95). The short form is used on the photo plate; the full sentence and the underlying numbers are in **Options → Why This Mood?**.
 
 **Q: Can I keep the main screen free of text?**
 A: Yes. Open **Options → Main Screen Text → Detail only**. The main screen then shows only the photo, mood banner, and quote, and the sentence appears exclusively in "Why This Mood?". The choice is remembered across restarts; **Show caption** restores the plate on the photo.

@@ -113,16 +113,9 @@ class MoodDetailView extends WatchUi.View {
                 "Battery " + _value(snapshot, 3).toString() +
                 " · usual " + _value(snapshot, 4).toString()
             );
-            // Confidence is per metric; report the less learned axis so the
-            // number never overstates what the baseline actually knows.
-            var learned = _floatValue(snapshot, 6);
-            var learnedBB = _floatValue(snapshot, 10);
-            if (learnedBB < learned) {
-                learned = learnedBB;
-            }
             lines.add(
                 CoreMoodDescription.timeOfDay() + " · " +
-                (learned * 100.0f).toNumber().toString() +
+                (_floatValue(snapshot, 6) * 100.0f).toNumber().toString() +
                 "% learned"
             );
         }

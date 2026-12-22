@@ -27,18 +27,8 @@ module CoreMoodDescription {
     const SNAP_BUCKET = 7;
     const SNAP_DAY = 8;
     const SNAP_MODE = 9;
-    const SNAP_CONFIDENCE_BB = 10;
 
-    // Version 3: hourly buckets and per-metric confidence in the snapshot.
-    const VERSION = 3;
-
-    // A percentage is only claimed for an axis whose baseline has been
-    // observed on at least two days (confidence 0.5), and only when the
-    // difference is at least this many points. Below that, neutral or
-    // learning copy is used instead of a confident-sounding number derived
-    // from a single day.
-    const MIN_METRIC_CONFIDENCE = 0.5f;
-    const MIN_METRIC_DELTA = 5.0f;
+    const VERSION = 2;
 
     const KEY_VERSION = "moodDescVersion";
     const KEY_LONG = "moodDescLong";
@@ -55,7 +45,6 @@ module CoreMoodDescription {
     const KEY_BB = "moodDescBB";
     const KEY_MEAN_BB = "moodDescMeanBB";
     const KEY_CONFIDENCE = "moodDescConfidence";
-    const KEY_CONFIDENCE_BB = "moodDescConfidenceBB";
     const KEY_SNAPSHOT_MODE = "moodDescSnapshotMode";
 
     const CHAOS_TEXT = "Chaos roll — a random perspective, not your calculated mood.";
@@ -109,8 +98,7 @@ module CoreMoodDescription {
             return;
         }
 
-        if (_floatAt(snapshot, SNAP_CONFIDENCE, 0.0f) < MIN_METRIC_CONFIDENCE and
-            _floatAt(snapshot, SNAP_CONFIDENCE_BB, 0.0f) < MIN_METRIC_CONFIDENCE) {
+        if (_floatAt(snapshot, SNAP_CONFIDENCE, 0.0f) <= 0.0f) {
             _setLearning(mood, bucket, dayKey);
             return;
         }
@@ -131,34 +119,33 @@ module CoreMoodDescription {
         _snapshot = [] as Array<Numeric>;
     }
 
-    // Wording only. The baseline itself is per hour; this label never
-    // decides what a reading is compared against.
     function timeOfDayForBucket(bucket as Number) as String {
-        if (bucket >= 5 and bucket <= 11) {
+        if (bucket >= 10 and bucket <= 23) {
             return "morning";
         }
-        if (bucket >= 12 and bucket <= 16) {
+        if (bucket >= 24 and bucket <= 33) {
             return "afternoon";
         }
-        if (bucket >= 17 and bucket <= 21) {
+        if (bucket >= 34 and bucket <= 43) {
             return "evening";
         }
         return "night";
     }
 
-    // Percentage-point difference from the baseline, rounded to the nearest
-    // 5 and clamped to 5-95 so a sentence never shows 0% or a negative
-    // number.
-    //
-    // Stress and body battery are already percentages on a 0-100 scale, so
-    // the difference between the current value and the baseline *is* the
-    // percentage difference. Dividing by the baseline instead made the
-    // number explode whenever the baseline was low: stress of 30 against a
-    // usual 15 read as "95% more tension", and body battery of 40 against a
-    // usual 20 as "95% more charge", for what is a 15-20 point difference.
-    function roundedPct(delta as Float) as Number {
+    // Nearest-5 percentage, clamped to 5-95 so a sentence never shows 0% or a
+    // negative number.
+    function roundedPct(delta as Float, baseline as Float) as Number {
+        var base = baseline;
+        if (base < 0.0f) {
+            base = -base;
+        }
+        if (base < 1.0f) {
+            base = 1.0f;
+        }
+
         var absolute = delta < 0.0f ? -delta : delta;
-        var rounded = ((absolute + 2.5f) / 5.0f).toNumber() * 5;
+        var raw = (absolute / base) * 100.0f;
+        var rounded = ((raw + 2.5f) / 5.0f).toNumber() * 5;
 
         if (rounded < 5) {
             rounded = 5;
@@ -237,7 +224,7 @@ module CoreMoodDescription {
             return -1;
         }
 
-        var seed = (dayKey * 24 + bucket) % matches.size();
+        var seed = (dayKey * 48 + bucket) % matches.size();
         if (seed < 0) {
             seed += matches.size();
         }
@@ -271,22 +258,16 @@ module CoreMoodDescription {
 
         var stressDelta = stress - meanStress;
         var bbDelta = bodyBattery - meanBB;
-        var confidenceStress = _floatAt(snapshot, SNAP_CONFIDENCE, 0.0f);
-        var confidenceBB = _floatAt(snapshot, SNAP_CONFIDENCE_BB, 0.0f);
+        var stressRaw = _rawPct(stressDelta, meanStress);
+        var bbRaw = _rawPct(bbDelta, meanBB);
 
-        // An axis only gets a percentage when its own baseline is learned
-        // enough and the difference is big enough to claim a direction.
-        var stressUsable = confidenceStress >= MIN_METRIC_CONFIDENCE and
-            _abs(stressDelta) >= MIN_METRIC_DELTA;
-        var bbUsable = confidenceBB >= MIN_METRIC_CONFIDENCE and
-            _abs(bbDelta) >= MIN_METRIC_DELTA;
-
-        if (!stressUsable and !bbUsable) {
+        // Too close to the baseline to claim a direction. Neutral copy wins.
+        if (stressRaw < 5.0f and bbRaw < 5.0f) {
             return false;
         }
 
-        var stressPct = roundedPct(stressDelta);
-        var bbPct = roundedPct(bbDelta);
+        var stressPct = roundedPct(stressDelta, meanStress);
+        var bbPct = roundedPct(bbDelta, meanBB);
         var stressDirection = stressDelta >= 0.0f
             ? CoreMoodDescriptions.DIRECTION_UP
             : CoreMoodDescriptions.DIRECTION_DOWN;
@@ -298,7 +279,7 @@ module CoreMoodDescription {
         var time = timeOfDayForBucket(bucket);
 
         // Use the "both" copy when both axes are meaningful and comparable.
-        if (stressUsable and bbUsable and
+        if (stressRaw >= 5.0f and bbRaw >= 5.0f and
             _min(stressZ, bbZ) >= 0.5f * _max(stressZ, bbZ)) {
             var bothIndex = selectIndex(
                 mood,
@@ -317,11 +298,14 @@ module CoreMoodDescription {
             }
         }
 
-        // Otherwise use the dominant usable axis by standard-deviation units.
+        // Otherwise use the dominant axis by standard-deviation units.
         var emphasis = CoreMoodDescriptions.EMPHASIS_STRESS;
         var direction = stressDirection;
 
-        if (!stressUsable or (bbUsable and bbZ > stressZ)) {
+        if (stressRaw < 5.0f) {
+            emphasis = CoreMoodDescriptions.EMPHASIS_ENERGY;
+            direction = bbDirection;
+        } else if (bbRaw >= 5.0f and bbZ > stressZ) {
             emphasis = CoreMoodDescriptions.EMPHASIS_ENERGY;
             direction = bbDirection;
         }
@@ -465,7 +449,6 @@ module CoreMoodDescription {
         _writeFloat(KEY_BB, _floatAt(_snapshot, SNAP_BB, 0.0f));
         _writeFloat(KEY_MEAN_BB, _floatAt(_snapshot, SNAP_MEAN_BB, 0.0f));
         _writeFloat(KEY_CONFIDENCE, _floatAt(_snapshot, SNAP_CONFIDENCE, 0.0f));
-        _writeFloat(KEY_CONFIDENCE_BB, _floatAt(_snapshot, SNAP_CONFIDENCE_BB, 0.0f));
         _writeNumber(KEY_SNAPSHOT_MODE, _numAt(_snapshot, SNAP_MODE, MODE_TIME));
 
         _writeNumber(KEY_VERSION, VERSION);
@@ -522,7 +505,6 @@ module CoreMoodDescription {
         restored.add(bucket);
         restored.add(dayKey);
         restored.add(_readNumber(KEY_SNAPSHOT_MODE, MODE_TIME));
-        restored.add(_readFloat(KEY_CONFIDENCE_BB, 0.0f));
         _snapshot = restored;
         return true;
     }
@@ -547,6 +529,19 @@ module CoreMoodDescription {
 
         result += remainder;
         return result;
+    }
+
+    function _rawPct(delta as Float, baseline as Float) as Float {
+        var base = baseline;
+        if (base < 0.0f) {
+            base = -base;
+        }
+        if (base < 1.0f) {
+            base = 1.0f;
+        }
+
+        var absolute = delta < 0.0f ? -delta : delta;
+        return (absolute / base) * 100.0f;
     }
 
     function _spread(value as Float) as Float {

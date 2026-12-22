@@ -28,7 +28,6 @@ module CoreBiometrics {
     const SNAP_BUCKET = 7;
     const SNAP_DAY = 8;
     const SNAP_MODE = 9;
-    const SNAP_CONFIDENCE_BB = 10;
 
     var _wasChaotic as Boolean = false;
     var _lastResult as Number = -1;
@@ -121,13 +120,13 @@ module CoreBiometrics {
             var bodyBattery = _latestBodyBattery();
             _lastSnapshot = _makeSnapshot(
                 stress, 0.0f, 0.0f, bodyBattery.toFloat(), 0.0f, 0.0f,
-                0.0f, 0.0f, bucket, dayKey, MODE_ABSOLUTE
+                0.0f, bucket, dayKey, MODE_ABSOLUTE
             );
             target = _classifyMood(
                 stress > stressThreshold().toFloat(), bodyBattery
             );
         } else {
-            target = _determineTimeAwareMood(nowSec, clock, secOfDay, bucket, dayKey);
+            target = _determineTimeAwareMood(nowSec, clock, bucket, dayKey);
         }
 
         var useChaos = Math.rand() % 100 < CHAOS_ROLL_PERCENT;
@@ -155,27 +154,24 @@ module CoreBiometrics {
     function _determineTimeAwareMood(
         nowSec as Number,
         clock as System.ClockTime,
-        secOfDay as Number,
         bucket as Number,
         dayKey as Number
     ) as Number {
         // Read the live values before folding history. The baseline scan skips
         // the current bucket, so the two steps cannot contaminate each other.
         var stress = CoreMoodBaseline.currentStress(nowSec);
-        var bodyBattery = CoreMoodBaseline.currentBodyBattery(nowSec);
+        var bodyBattery = CoreMoodBaseline.currentBodyBattery();
 
         CoreMoodBaseline.refresh(nowSec, clock, bucket);
-        var base = CoreMoodBaseline.resolve(secOfDay);
+        var base = CoreMoodBaseline.resolve(bucket);
 
-        // base = [meanStress, varianceStress, confidenceStress,
-        //         meanBB, varianceBB, confidenceBB]
-        // Each axis falls back on its own: a learned stress baseline must not
-        // make an unlearned body battery baseline look real, or vice versa.
-        var fallbackStress = base[2] > 0.0f
+        // base = [meanStress, varianceStress, meanBB, varianceBB, confidence]
+        var hasBaseline = base[4] > 0.0f;
+        var fallbackStress = hasBaseline
             ? base[0]
             : stressThreshold().toFloat();
-        var fallbackBodyBattery = base[5] > 0.0f
-            ? base[3]
+        var fallbackBodyBattery = hasBaseline
+            ? base[2]
             : BODY_BATTERY_THRESHOLD.toFloat();
 
         var currentStress = stress != null ? stress : fallbackStress;
@@ -183,8 +179,8 @@ module CoreBiometrics {
 
         _lastSnapshot = _makeSnapshot(
             currentStress, base[0], CoreMoodModel.spreadFor(base[1]),
-            currentBodyBattery, base[3], CoreMoodModel.spreadFor(base[4]),
-            base[2], base[5], bucket, dayKey, MODE_TIME
+            currentBodyBattery, base[2], CoreMoodModel.spreadFor(base[3]),
+            base[4], bucket, dayKey, MODE_TIME
         );
 
         var last = CoreMoodBaseline.lastEvaluation();
@@ -194,10 +190,9 @@ module CoreBiometrics {
             currentBodyBattery,
             base[0],
             base[1],
+            base[2],
             base[3],
             base[4],
-            base[2],
-            base[5],
             bucket,
             last[0],
             last[1],
@@ -259,8 +254,7 @@ module CoreBiometrics {
         bodyBattery as Float,
         meanBB as Float,
         spreadBB as Float,
-        confidenceStress as Float,
-        confidenceBB as Float,
+        confidence as Float,
         bucket as Number,
         dayKey as Number,
         mode as Number
@@ -272,11 +266,10 @@ module CoreBiometrics {
         result.add(bodyBattery);
         result.add(meanBB);
         result.add(spreadBB);
-        result.add(confidenceStress);
+        result.add(confidence);
         result.add(bucket);
         result.add(dayKey);
         result.add(mode);
-        result.add(confidenceBB);
         return result;
     }
 
