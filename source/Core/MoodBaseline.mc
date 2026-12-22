@@ -4,12 +4,15 @@ import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 
-// Persists the per-half-hour baseline and folds recorded sensor history into it.
+// Persists the per-hour baseline and folds recorded sensor history into it.
 // All work happens on demand when the widget is opened; there is no polling and
 // no background service.
 module CoreMoodBaseline {
 
-    const VERSION = 1;
+    // Version 2: hourly buckets (was half-hourly) and a separate observation
+    // count per metric. Old arrays cannot be reinterpreted, so the baseline
+    // is relearned rather than silently mixing two bucket widths.
+    const VERSION = 2;
 
     // Never scan more than a week of history, even after a long absence.
     const MAX_SCAN_SECONDS = 604800;
@@ -39,15 +42,14 @@ module CoreMoodBaseline {
     // Avoid the known crash when the requested period is shorter than the first
     // sample (right after midnight).
     const MIN_QUERY_SECONDS = 3600;
-    // How far to look for a populated bucket when the current slot has no data.
-    const NEAREST_BUCKET_DISTANCE = 3;
 
     const KEY_VERSION = "moodModelVersion";
     const KEY_MEAN_STRESS = "moodMeanStress";
     const KEY_MEAN_BB = "moodMeanBB";
     const KEY_VAR_STRESS = "moodVarStress";
     const KEY_VAR_BB = "moodVarBB";
-    const KEY_N = "moodN";
+    const KEY_N_STRESS = "moodNStress";
+    const KEY_N_BB = "moodNBB";
     const KEY_ACC_STRESS = "moodAccSumStress";
     const KEY_ACC_BB = "moodAccSumBB";
     const KEY_ACC_N_STRESS = "moodAccNStress";
@@ -67,7 +69,12 @@ module CoreMoodBaseline {
     var _meanBB as Array<Float> = [] as Array<Float>;
     var _varStress as Array<Float> = [] as Array<Float>;
     var _varBB as Array<Float> = [] as Array<Float>;
-    var _n as Array<Number> = [] as Array<Number>;
+    // Observation counts are per metric. Sharing one count meant a bucket
+    // with stress history but no body battery history (or the reverse) was
+    // treated as learned for both, and the missing metric was compared
+    // against a mean of 0.
+    var _nStress as Array<Number> = [] as Array<Number>;
+    var _nBB as Array<Number> = [] as Array<Number>;
 
     var _accSumStress as Array<Float> = [] as Array<Float>;
     var _accSumBB as Array<Float> = [] as Array<Float>;
@@ -170,8 +177,22 @@ module CoreMoodBaseline {
         return lastFrom;
     }
 
+    // Both current readings are means over the same last-ten-minutes window.
+    // Body battery used to be the single latest sample, which was then
+    // compared against an hourly mean: on a metric that trends all day, the
+    // end of the window is systematically far from the average of it.
     function currentStress(nowSec as Number) as Float? {
-        var iterator = _stressIterator(CURRENT_QUERY_SECONDS);
+        return _currentAverage(_stressIterator(CURRENT_QUERY_SECONDS), nowSec);
+    }
+
+    function currentBodyBattery(nowSec as Number) as Float? {
+        return _currentAverage(_bodyBatteryIterator(CURRENT_QUERY_SECONDS), nowSec);
+    }
+
+    function _currentAverage(
+        iterator as SensorHistory.SensorHistoryIterator?,
+        nowSec as Number
+    ) as Float? {
         if (iterator == null) {
             return null;
         }
@@ -207,65 +228,24 @@ module CoreMoodBaseline {
         return latest >= 0.0f ? latest : null;
     }
 
-    function currentBodyBattery() as Float? {
-        var iterator = _bodyBatteryIterator(CURRENT_QUERY_SECONDS);
-        if (iterator == null) {
-            return null;
-        }
-
-        var latest = -1.0f;
-
-        try {
-            var sample = iterator.next();
-            while (sample != null) {
-                var data = sample.data;
-                if (data != null) {
-                    var value = data.toNumber();
-                    if (value >= 0 and value <= 100) {
-                        latest = value.toFloat();
-                    }
-                }
-                sample = iterator.next();
-            }
-        } catch (exception) {
-            return null;
-        }
-
-        return latest >= 0.0f ? latest : null;
-    }
-
-    // Returns [meanStress, varianceStress, meanBB, varianceBB, confidence].
-    // A missing bucket borrows the nearest populated bucket with reduced
-    // confidence. With no data at all, confidence is 0 and the caller falls back
-    // to the absolute thresholds.
-    function resolve(bucket as Number) as Array<Float> {
+    // Returns [meanStress, varianceStress, confidenceStress,
+    //          meanBB, varianceBB, confidenceBB]
+    // for this time of day, interpolated between hour buckets per metric.
+    // A metric with no nearby observations has confidence 0 and the caller
+    // falls back to the absolute thresholds for that axis only.
+    function resolve(secOfDay as Number) as Array<Float> {
         _ensureLoaded();
 
-        var sourceBucket = CoreMoodModel.nearestBucket(bucket, _n, NEAREST_BUCKET_DISTANCE);
-        if (sourceBucket < 0) {
-            return [0.0f, 0.0f, 0.0f, 0.0f, 0.0f];
-        }
-
-        var distance = bucket - sourceBucket;
-        if (distance < 0) {
-            distance = -distance;
-        }
-
-        var confidence = CoreMoodModel.confidenceFor(_n[sourceBucket]);
-        if (distance == 1) {
-            confidence = confidence * 0.6f;
-        } else if (distance == 2) {
-            confidence = confidence * 0.4f;
-        } else if (distance > 2) {
-            confidence = confidence * 0.25f;
-        }
+        var stress = CoreMoodModel.baselineAt(
+            secOfDay, _meanStress, _varStress, _nStress
+        );
+        var bodyBattery = CoreMoodModel.baselineAt(
+            secOfDay, _meanBB, _varBB, _nBB
+        );
 
         return [
-            _meanStress[sourceBucket],
-            _varStress[sourceBucket],
-            _meanBB[sourceBucket],
-            _varBB[sourceBucket],
-            confidence
+            stress[0], stress[1], stress[2],
+            bodyBattery[0], bodyBattery[1], bodyBattery[2]
         ];
     }
 
@@ -332,7 +312,7 @@ module CoreMoodBaseline {
                             var dayKey = CoreMoodModel.dayKeyOf(when, offset);
                             if (_foldSample(
                                 _accSumStress, _accNStress, _accDayStress,
-                                _meanStress, _varStress, _n,
+                                _meanStress, _varStress, _nStress,
                                 bucket, dayKey, value.toFloat(),
                                 todayKey, currentBucket
                             )) {
@@ -392,7 +372,7 @@ module CoreMoodBaseline {
                             var dayKey = CoreMoodModel.dayKeyOf(when, offset);
                             if (_foldSample(
                                 _accSumBB, _accNBB, _accDayBB,
-                                _meanBB, _varBB, _n,
+                                _meanBB, _varBB, _nBB,
                                 bucket, dayKey, value.toFloat(),
                                 todayKey, currentBucket
                             )) {
@@ -529,7 +509,8 @@ module CoreMoodBaseline {
             _meanBB = _readFloatArray(KEY_MEAN_BB);
             _varStress = _readFloatArray(KEY_VAR_STRESS);
             _varBB = _readFloatArray(KEY_VAR_BB);
-            _n = _readNumberArray(KEY_N);
+            _nStress = _readNumberArray(KEY_N_STRESS);
+            _nBB = _readNumberArray(KEY_N_BB);
 
             _accSumStress = _readFloatArray(KEY_ACC_STRESS);
             _accSumBB = _readFloatArray(KEY_ACC_BB);
@@ -554,7 +535,8 @@ module CoreMoodBaseline {
         _meanBB = _zeroFloats();
         _varStress = _zeroFloats();
         _varBB = _zeroFloats();
-        _n = _zeroNumbers();
+        _nStress = _zeroNumbers();
+        _nBB = _zeroNumbers();
 
         _accSumStress = _zeroFloats();
         _accSumBB = _zeroFloats();
@@ -578,7 +560,8 @@ module CoreMoodBaseline {
             Application.Storage.setValue(KEY_MEAN_BB, _meanBB);
             Application.Storage.setValue(KEY_VAR_STRESS, _varStress);
             Application.Storage.setValue(KEY_VAR_BB, _varBB);
-            Application.Storage.setValue(KEY_N, _n);
+            Application.Storage.setValue(KEY_N_STRESS, _nStress);
+            Application.Storage.setValue(KEY_N_BB, _nBB);
 
             Application.Storage.setValue(KEY_ACC_STRESS, _accSumStress);
             Application.Storage.setValue(KEY_ACC_BB, _accSumBB);

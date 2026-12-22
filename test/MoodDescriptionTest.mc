@@ -24,6 +24,7 @@ function descriptionSnapshot(
     result.add(bucket);
     result.add(dayKey);
     result.add(mode);
+    result.add(confidence);
     return result;
 }
 
@@ -51,27 +52,30 @@ function refreshDescriptionForTest(
 
 (:test)
 function testDescriptionRounding(logger as Test.Logger) as Boolean {
-    Test.assertEqual(CoreMoodDescription.roundedPct(0.0f, 50.0f), 5);
-    Test.assertEqual(CoreMoodDescription.roundedPct(10.0f, 50.0f), 20);
-    Test.assertEqual(CoreMoodDescription.roundedPct(12.0f, 50.0f), 25);
-    Test.assertEqual(CoreMoodDescription.roundedPct(-20.0f, 50.0f), 40);
-    Test.assertEqual(CoreMoodDescription.roundedPct(100.0f, 50.0f), 95);
-    Test.assertEqual(CoreMoodDescription.roundedPct(5.0f, 0.0f), 95);
+    // Percentage points on the 0-100 scale, not a ratio to the baseline:
+    // stress of 30 against a usual 15 is a 15-point difference, not 95%.
+    Test.assertEqual(CoreMoodDescription.roundedPct(0.0f), 5);
+    Test.assertEqual(CoreMoodDescription.roundedPct(10.0f), 10);
+    Test.assertEqual(CoreMoodDescription.roundedPct(12.0f), 10);
+    Test.assertEqual(CoreMoodDescription.roundedPct(13.0f), 15);
+    Test.assertEqual(CoreMoodDescription.roundedPct(-20.0f), 20);
+    Test.assertEqual(CoreMoodDescription.roundedPct(15.0f), 15);
+    Test.assertEqual(CoreMoodDescription.roundedPct(100.0f), 95);
     return true;
 }
 
 (:test)
 function testDescriptionTimeOfDay(logger as Test.Logger) as Boolean {
     Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(0), "night");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(9), "night");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(10), "morning");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(23), "morning");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(24), "afternoon");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(33), "afternoon");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(34), "evening");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(43), "evening");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(44), "night");
-    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(47), "night");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(4), "night");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(5), "morning");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(11), "morning");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(12), "afternoon");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(16), "afternoon");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(17), "evening");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(21), "evening");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(22), "night");
+    Test.assertEqual(CoreMoodDescription.timeOfDayForBucket(23), "night");
     return true;
 }
 
@@ -89,7 +93,7 @@ function testDescriptionFormatting(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionStressDownIsTruthful(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 20, 100
+        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 10, 100
     );
     var lower = text.toLower();
     Test.assertMessage(text.length() > 0, "description exists");
@@ -109,7 +113,7 @@ function testDescriptionStressDownIsTruthful(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionStressUpIsTruthful(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        2, 70.0f, 50.0f, 49.0f, 50.0f, 1.0f, 20, 100
+        2, 70.0f, 50.0f, 49.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
     Test.assertMessage(
@@ -128,7 +132,7 @@ function testDescriptionStressUpIsTruthful(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionEnergyUpIsTruthful(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        1, 49.0f, 50.0f, 70.0f, 50.0f, 1.0f, 20, 100
+        1, 49.0f, 50.0f, 70.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
     Test.assertMessage(
@@ -146,7 +150,7 @@ function testDescriptionEnergyUpIsTruthful(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionEnergyDownIsTruthful(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        0, 49.0f, 50.0f, 30.0f, 50.0f, 1.0f, 20, 100
+        0, 49.0f, 50.0f, 30.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
     Test.assertMessage(
@@ -164,7 +168,7 @@ function testDescriptionEnergyDownIsTruthful(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionBothAxes(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        0, 30.0f, 50.0f, 30.0f, 50.0f, 1.0f, 20, 100
+        0, 30.0f, 50.0f, 30.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
     Test.assertMessage(
@@ -177,7 +181,7 @@ function testDescriptionBothAxes(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionNeutralFallback(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        0, 50.0f, 50.0f, 50.0f, 50.0f, 1.0f, 20, 100
+        0, 50.0f, 50.0f, 50.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_NEUTRAL);
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
@@ -188,7 +192,7 @@ function testDescriptionNeutralFallback(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionLearningWhenNoBaseline(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
-        0, 50.0f, 50.0f, 50.0f, 50.0f, 0.0f, 20, 100
+        0, 50.0f, 50.0f, 50.0f, 50.0f, 0.0f, 10, 100
     );
     Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_LEARNING);
     Test.assertMessage(text.find("Still learning") != null, "learning copy is used");
@@ -204,7 +208,7 @@ function testDescriptionForcedMoodIsNeutral(logger as Test.Logger) as Boolean {
         descriptionSnapshot(
             70.0f, 50.0f, 10.0f,
             30.0f, 50.0f, 10.0f,
-            1.0f, 20, 100, 0
+            1.0f, 10, 100, 0
         )
     );
     Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_FORCED);
@@ -227,7 +231,7 @@ function testDescriptionChaosCopy(logger as Test.Logger) as Boolean {
         descriptionSnapshot(
             30.0f, 50.0f, 10.0f,
             40.0f, 50.0f, 10.0f,
-            1.0f, 20, 100, 0
+            1.0f, 10, 100, 0
         )
     );
     Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_CHAOS);
@@ -242,10 +246,10 @@ function testDescriptionChaosCopy(logger as Test.Logger) as Boolean {
 (:test)
 function testDescriptionDeterministicAndStable(logger as Test.Logger) as Boolean {
     var first = refreshDescriptionForTest(
-        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 20, 100
+        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 10, 100
     );
     var second = refreshDescriptionForTest(
-        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 20, 100
+        0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 10, 100
     );
     Test.assertEqual(first, second);
 
@@ -256,7 +260,7 @@ function testDescriptionDeterministicAndStable(logger as Test.Logger) as Boolean
         descriptionSnapshot(
             34.0f, 50.0f, 10.0f,
             45.0f, 50.0f, 10.0f,
-            1.0f, 20, 100, 0
+            1.0f, 10, 100, 0
         )
     );
     Test.assertEqual(CoreMoodDescription.activeText, first);
@@ -330,5 +334,30 @@ function testTextWrapSplitsParagraphs(logger as Test.Logger) as Boolean {
     Test.assertMessage(crlf[1].equals("b"), "crlf second line");
 
     Test.assertMessage(UiTextWrap.splitLines("").size() == 1, "empty text");
+    return true;
+}
+
+(:test)
+function testDescriptionNoPercentageFromOneDay(logger as Test.Logger) as Boolean {
+    // Confidence 0.25 is a single observed day. A 20-point difference from
+    // that is not a claim worth printing as a percentage.
+    var text = refreshDescriptionForTest(
+        0, 30.0f, 50.0f, 49.0f, 50.0f, 0.25f, 10, 100
+    );
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_LEARNING);
+    Test.assertMessage(text.find("%") == null, "no percentage while learning");
+    return true;
+}
+
+(:test)
+function testDescriptionPercentageIsPoints(logger as Test.Logger) as Boolean {
+    // Stress 30 against a usual 15: the caption must say 15%, not 95%.
+    var text = refreshDescriptionForTest(
+        2, 30.0f, 15.0f, 50.0f, 50.0f, 1.0f, 10, 100
+    );
+    Test.assertMessage(
+        text.find("15%") != null, "percentage points in caption: " + text
+    );
+    Test.assertMessage(text.find("95%") == null, "no ratio explosion");
     return true;
 }
