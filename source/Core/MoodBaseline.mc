@@ -9,7 +9,7 @@ import Toybox.Time;
 // no background service.
 module CoreMoodBaseline {
 
-    const VERSION = 1;
+    const VERSION = 2;
 
     // Never scan more than a week of history, even after a long absence.
     const MAX_SCAN_SECONDS = 604800;
@@ -25,9 +25,6 @@ module CoreMoodBaseline {
     const SCAN_MAX_SAMPLES = 300;
     // Secondary wall-clock guard, effective on real hardware.
     const SCAN_BUDGET_MS = 400;
-    // First-ever backfill window. Deliberately smaller than MAX_SCAN_SECONDS so
-    // a cold start finishes in a couple of opens instead of one huge scan.
-    const INITIAL_SCAN_SECONDS = 86400;
     const SCAN_ERROR = -1;
     const SCAN_COMPLETE = 0;
     const SCAN_CHANGED = 1;
@@ -47,7 +44,8 @@ module CoreMoodBaseline {
     const KEY_MEAN_BB = "moodMeanBB";
     const KEY_VAR_STRESS = "moodVarStress";
     const KEY_VAR_BB = "moodVarBB";
-    const KEY_N = "moodN";
+    const KEY_N_STRESS = "moodNStress";
+    const KEY_N_BB = "moodNBB";
     const KEY_ACC_STRESS = "moodAccSumStress";
     const KEY_ACC_BB = "moodAccSumBB";
     const KEY_ACC_N_STRESS = "moodAccNStress";
@@ -67,7 +65,10 @@ module CoreMoodBaseline {
     var _meanBB as Array<Float> = [] as Array<Float>;
     var _varStress as Array<Float> = [] as Array<Float>;
     var _varBB as Array<Float> = [] as Array<Float>;
-    var _n as Array<Number> = [] as Array<Number>;
+    // Days observed per bucket for each metric, kept separate: stress and body
+    // battery are recorded independently, so they accumulate independently.
+    var _nStress as Array<Number> = [] as Array<Number>;
+    var _nBB as Array<Number> = [] as Array<Number>;
 
     var _accSumStress as Array<Float> = [] as Array<Float>;
     var _accSumBB as Array<Float> = [] as Array<Float>;
@@ -158,16 +159,10 @@ module CoreMoodBaseline {
     }
 
     // Start of the window to scan for one metric. Never looks back more than
-    // MAX_SCAN_SECONDS; a cold start uses the smaller INITIAL_SCAN_SECONDS
-    // window so the first backfill stays cheap.
+    // MAX_SCAN_SECONDS; a cold start uses the whole window so the first backfill
+    // can cover up to a week of history across resumable opens.
     function _scanStart(lastFrom as Number, nowSec as Number) as Number {
-        if (lastFrom <= 0 or lastFrom > nowSec or
-            nowSec - lastFrom > MAX_SCAN_SECONDS) {
-            var initial = nowSec - INITIAL_SCAN_SECONDS;
-            var floor = nowSec - MAX_SCAN_SECONDS;
-            return initial > floor ? initial : floor;
-        }
-        return lastFrom;
+        return CoreMoodModel.scanStart(lastFrom, nowSec, MAX_SCAN_SECONDS);
     }
 
     function currentStress(nowSec as Number) as Float? {
@@ -234,39 +229,23 @@ module CoreMoodBaseline {
         return latest >= 0.0f ? latest : null;
     }
 
-    // Returns [meanStress, varianceStress, meanBB, varianceBB, confidence].
-    // A missing bucket borrows the nearest populated bucket with reduced
-    // confidence. With no data at all, confidence is 0 and the caller falls back
-    // to the absolute thresholds.
+    // Returns [meanStress, varianceStress, meanBB, varianceBB,
+    //          confidenceStress, confidenceBB].
+    // Each metric resolves its own nearest populated bucket and confidence, so
+    // a stress baseline is never paired with an empty or Body Battery-only
+    // bucket (and vice versa). With no data at all for a metric its confidence
+    // is 0 and the caller falls back to the absolute thresholds for that axis.
     function resolve(bucket as Number) as Array<Float> {
         _ensureLoaded();
 
-        var sourceBucket = CoreMoodModel.nearestBucket(bucket, _n, NEAREST_BUCKET_DISTANCE);
-        if (sourceBucket < 0) {
-            return [0.0f, 0.0f, 0.0f, 0.0f, 0.0f];
-        }
+        var stress = CoreMoodModel.resolveMetric(
+            bucket, _meanStress, _varStress, _nStress, NEAREST_BUCKET_DISTANCE
+        );
+        var bb = CoreMoodModel.resolveMetric(
+            bucket, _meanBB, _varBB, _nBB, NEAREST_BUCKET_DISTANCE
+        );
 
-        var distance = bucket - sourceBucket;
-        if (distance < 0) {
-            distance = -distance;
-        }
-
-        var confidence = CoreMoodModel.confidenceFor(_n[sourceBucket]);
-        if (distance == 1) {
-            confidence = confidence * 0.6f;
-        } else if (distance == 2) {
-            confidence = confidence * 0.4f;
-        } else if (distance > 2) {
-            confidence = confidence * 0.25f;
-        }
-
-        return [
-            _meanStress[sourceBucket],
-            _varStress[sourceBucket],
-            _meanBB[sourceBucket],
-            _varBB[sourceBucket],
-            confidence
-        ];
+        return [stress[0], stress[1], bb[0], bb[1], stress[2], bb[2]];
     }
 
     // Returns [lastTargetMood, lastBucket, lastEvalDay].
@@ -322,22 +301,27 @@ module CoreMoodBaseline {
                 if (when > toSec) {
                     break;
                 }
+                if (when < fromSec) {
+                    // Older samples returned by the clamped minimum query duration
+                    // are not part of this window and must not eat the sample cap
+                    // or move the resume cursor backwards.
+                    sample = iterator.next();
+                    continue;
+                }
                 lastWhen = when;
-                if (when >= fromSec) {
-                    var data = sample.data;
-                    if (data != null) {
-                        var value = data.toNumber();
-                        if (value >= 0 and value <= 100) {
-                            var bucket = CoreMoodModel.bucketOfSec(when, offset);
-                            var dayKey = CoreMoodModel.dayKeyOf(when, offset);
-                            if (_foldSample(
-                                _accSumStress, _accNStress, _accDayStress,
-                                _meanStress, _varStress, _n,
-                                bucket, dayKey, value.toFloat(),
-                                todayKey, currentBucket
-                            )) {
-                                changed = true;
-                            }
+                var data = sample.data;
+                if (data != null) {
+                    var value = data.toNumber();
+                    if (value >= 0 and value <= 100) {
+                        var bucket = CoreMoodModel.bucketOfSec(when, offset);
+                        var dayKey = CoreMoodModel.dayKeyOf(when, offset);
+                        if (_foldSample(
+                            _accSumStress, _accNStress, _accDayStress,
+                            _meanStress, _varStress, _nStress,
+                            bucket, dayKey, value.toFloat(),
+                            todayKey, currentBucket
+                        )) {
+                            changed = true;
                         }
                     }
                 }
@@ -382,22 +366,24 @@ module CoreMoodBaseline {
                 if (when > toSec) {
                     break;
                 }
+                if (when < fromSec) {
+                    sample = iterator.next();
+                    continue;
+                }
                 lastWhen = when;
-                if (when >= fromSec) {
-                    var data = sample.data;
-                    if (data != null) {
-                        var value = data.toNumber();
-                        if (value >= 0 and value <= 100) {
-                            var bucket = CoreMoodModel.bucketOfSec(when, offset);
-                            var dayKey = CoreMoodModel.dayKeyOf(when, offset);
-                            if (_foldSample(
-                                _accSumBB, _accNBB, _accDayBB,
-                                _meanBB, _varBB, _n,
-                                bucket, dayKey, value.toFloat(),
-                                todayKey, currentBucket
-                            )) {
-                                changed = true;
-                            }
+                var data = sample.data;
+                if (data != null) {
+                    var value = data.toNumber();
+                    if (value >= 0 and value <= 100) {
+                        var bucket = CoreMoodModel.bucketOfSec(when, offset);
+                        var dayKey = CoreMoodModel.dayKeyOf(when, offset);
+                        if (_foldSample(
+                            _accSumBB, _accNBB, _accDayBB,
+                            _meanBB, _varBB, _nBB,
+                            bucket, dayKey, value.toFloat(),
+                            todayKey, currentBucket
+                        )) {
+                            changed = true;
                         }
                     }
                 }
@@ -529,7 +515,8 @@ module CoreMoodBaseline {
             _meanBB = _readFloatArray(KEY_MEAN_BB);
             _varStress = _readFloatArray(KEY_VAR_STRESS);
             _varBB = _readFloatArray(KEY_VAR_BB);
-            _n = _readNumberArray(KEY_N);
+            _nStress = _readNumberArray(KEY_N_STRESS);
+            _nBB = _readNumberArray(KEY_N_BB);
 
             _accSumStress = _readFloatArray(KEY_ACC_STRESS);
             _accSumBB = _readFloatArray(KEY_ACC_BB);
@@ -554,7 +541,8 @@ module CoreMoodBaseline {
         _meanBB = _zeroFloats();
         _varStress = _zeroFloats();
         _varBB = _zeroFloats();
-        _n = _zeroNumbers();
+        _nStress = _zeroNumbers();
+        _nBB = _zeroNumbers();
 
         _accSumStress = _zeroFloats();
         _accSumBB = _zeroFloats();
@@ -578,7 +566,8 @@ module CoreMoodBaseline {
             Application.Storage.setValue(KEY_MEAN_BB, _meanBB);
             Application.Storage.setValue(KEY_VAR_STRESS, _varStress);
             Application.Storage.setValue(KEY_VAR_BB, _varBB);
-            Application.Storage.setValue(KEY_N, _n);
+            Application.Storage.setValue(KEY_N_STRESS, _nStress);
+            Application.Storage.setValue(KEY_N_BB, _nBB);
 
             Application.Storage.setValue(KEY_ACC_STRESS, _accSumStress);
             Application.Storage.setValue(KEY_ACC_BB, _accSumBB);

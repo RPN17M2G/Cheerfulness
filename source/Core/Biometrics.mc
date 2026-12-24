@@ -1,7 +1,6 @@
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Math;
-import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 
@@ -10,7 +9,6 @@ module CoreBiometrics {
     const DEFAULT_STRESS_THRESHOLD = 50;
     const BODY_BATTERY_THRESHOLD = 50;
     const CHAOS_ROLL_PERCENT = 3;
-    const STRESS_WINDOW_SECONDS = 600;
     const EVALUATION_COOLDOWN_SECONDS = 300;
 
     const MODE_TIME = 0;
@@ -28,6 +26,8 @@ module CoreBiometrics {
     const SNAP_BUCKET = 7;
     const SNAP_DAY = 8;
     const SNAP_MODE = 9;
+    const SNAP_CONFIDENCE_STRESS = 10;
+    const SNAP_CONFIDENCE_BB = 11;
 
     var _wasChaotic as Boolean = false;
     var _lastResult as Number = -1;
@@ -120,7 +120,7 @@ module CoreBiometrics {
             var bodyBattery = _latestBodyBattery();
             _lastSnapshot = _makeSnapshot(
                 stress, 0.0f, 0.0f, bodyBattery.toFloat(), 0.0f, 0.0f,
-                0.0f, bucket, dayKey, MODE_ABSOLUTE
+                0.0f, 0.0f, bucket, dayKey, MODE_ABSOLUTE
             );
             target = _classifyMood(
                 stress > stressThreshold().toFloat(), bodyBattery
@@ -165,12 +165,14 @@ module CoreBiometrics {
         CoreMoodBaseline.refresh(nowSec, clock, bucket);
         var base = CoreMoodBaseline.resolve(bucket);
 
-        // base = [meanStress, varianceStress, meanBB, varianceBB, confidence]
-        var hasBaseline = base[4] > 0.0f;
-        var fallbackStress = hasBaseline
+        // base = [meanStress, varianceStress, meanBB, varianceBB,
+        //         confidenceStress, confidenceBB]
+        var stressConfidence = base[4];
+        var bbConfidence = base[5];
+        var fallbackStress = stressConfidence > 0.0f
             ? base[0]
             : stressThreshold().toFloat();
-        var fallbackBodyBattery = hasBaseline
+        var fallbackBodyBattery = bbConfidence > 0.0f
             ? base[2]
             : BODY_BATTERY_THRESHOLD.toFloat();
 
@@ -180,19 +182,20 @@ module CoreBiometrics {
         _lastSnapshot = _makeSnapshot(
             currentStress, base[0], CoreMoodModel.spreadFor(base[1]),
             currentBodyBattery, base[2], CoreMoodModel.spreadFor(base[3]),
-            base[4], bucket, dayKey, MODE_TIME
+            stressConfidence, bbConfidence, bucket, dayKey, MODE_TIME
         );
 
         var last = CoreMoodBaseline.lastEvaluation();
 
-        var result = CoreMoodModel.classify(
+        var result = CoreMoodModel.classifyAxes(
             currentStress,
             currentBodyBattery,
             base[0],
             base[1],
             base[2],
             base[3],
-            base[4],
+            stressConfidence,
+            bbConfidence,
             bucket,
             last[0],
             last[1],
@@ -209,38 +212,11 @@ module CoreBiometrics {
     // ---------------------------------------------------------------------
 
     function _latestStress() as Float {
-        try {
-            var iterator = SensorHistory.getStressHistory({});
-            if (iterator == null) {
-                return stressThreshold().toFloat();
-            }
-
-            var total = 0f;
-            var count = 0;
-            var cutoff = Time.now().value() - STRESS_WINDOW_SECONDS;
-
-            var sample = iterator.next();
-            while (sample != null) {
-                var timestamp = sample.when.value();
-                if (timestamp < cutoff) { break; }
-
-                var value = sample.data;
-                if (value != null) {
-                    total += value;
-                    count++;
-                }
-                sample = iterator.next();
-            }
-
-            if (count == 0) {
-                return stressThreshold().toFloat();
-            }
-
-            return total / count;
-
-        } catch (exception) {
-            return stressThreshold().toFloat();
+        var latest = CoreMoodBaseline.currentStress(Time.now().value());
+        if (latest != null) {
+            return latest as Float;
         }
+        return stressThreshold().toFloat();
     }
 
     function _isStressHigh() as Boolean {
@@ -254,7 +230,8 @@ module CoreBiometrics {
         bodyBattery as Float,
         meanBB as Float,
         spreadBB as Float,
-        confidence as Float,
+        stressConfidence as Float,
+        bbConfidence as Float,
         bucket as Number,
         dayKey as Number,
         mode as Number
@@ -266,26 +243,22 @@ module CoreBiometrics {
         result.add(bodyBattery);
         result.add(meanBB);
         result.add(spreadBB);
-        result.add(confidence);
+        // Overall confidence for display: how well both axes are known.
+        result.add((stressConfidence + bbConfidence) * 0.5f);
         result.add(bucket);
         result.add(dayKey);
         result.add(mode);
+        result.add(stressConfidence);
+        result.add(bbConfidence);
         return result;
     }
 
     function _latestBodyBattery() as Number {
-        try {
-            var iterator = SensorHistory.getBodyBatteryHistory({:period => 1});
-            var sample = iterator.next();
-
-            if (sample == null) { return BODY_BATTERY_THRESHOLD; }
-
-            var dataValue = sample.data;
-            return dataValue == null ? BODY_BATTERY_THRESHOLD : dataValue.toNumber();
-
-        } catch (exception) {
-            return BODY_BATTERY_THRESHOLD;
+        var latest = CoreMoodBaseline.currentBodyBattery();
+        if (latest != null) {
+            return (latest as Float).toNumber();
         }
+        return BODY_BATTERY_THRESHOLD;
     }
 
     // Encodes the mood classification as a 2-bit integer where the bits represent

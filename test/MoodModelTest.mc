@@ -248,3 +248,86 @@ function testNearestBucketBoundaries(logger as Test.Logger) as Boolean {
     Test.assertEqual(CoreMoodModel.nearestBucket(24, n, 5), -1);
     return true;
 }
+
+(:test)
+function testScanStartUsesFullWeekOnColdStart(logger as Test.Logger) as Boolean {
+    var now = 1000000;
+    var week = 7 * CoreMoodModel.SECONDS_PER_DAY;
+
+    Test.assertEqual(
+        CoreMoodModel.scanStart(0, now, week), now - week
+    );
+    Test.assertEqual(
+        CoreMoodModel.scanStart(now - 100, now, week), now - 100
+    );
+    Test.assertEqual(
+        CoreMoodModel.scanStart(now - week - 500, now, week), now - week
+    );
+    Test.assertEqual(
+        CoreMoodModel.scanStart(now + 50, now, week), now - week
+    );
+    return true;
+}
+
+(:test)
+function testResolveMetricKeepsAxesIndependent(logger as Test.Logger) as Boolean {
+    var meanStress = [] as Array<Float>;
+    var varStress = [] as Array<Float>;
+    var nStress = [] as Array<Number>;
+    var meanBB = [] as Array<Float>;
+    var varBB = [] as Array<Float>;
+    var nBB = [] as Array<Number>;
+    var zeroN = [] as Array<Number>;
+    for (var i = 0; i < CoreMoodModel.BUCKETS; i++) {
+        meanStress.add(0.0f);
+        varStress.add(0.0f);
+        nStress.add(0);
+        meanBB.add(0.0f);
+        varBB.add(0.0f);
+        nBB.add(0);
+        zeroN.add(0);
+    }
+    // Stress learned at bucket 10 only; Body Battery learned at bucket 12 only.
+    meanStress[10] = 40.0f;
+    varStress[10] = 25.0f;
+    nStress[10] = 4;
+    meanBB[12] = 70.0f;
+    varBB[12] = 36.0f;
+    nBB[12] = 4;
+
+    var stressAt10 = CoreMoodModel.resolveMetric(
+        10, meanStress, varStress, nStress, 3
+    );
+    assertClose(stressAt10[0], 40.0f, 0.001f, "stress mean at own bucket");
+    assertClose(stressAt10[2], 1.0f, 0.001f, "stress confidence at own bucket");
+
+    var bbAt10 = CoreMoodModel.resolveMetric(
+        10, meanBB, varBB, nBB, 3
+    );
+    assertClose(bbAt10[0], 70.0f, 0.001f, "battery borrows its own nearest bucket");
+    assertClose(bbAt10[2], 0.4f, 0.001f, "borrowed bucket confidence is reduced");
+
+    var stressAt12 = CoreMoodModel.resolveMetric(
+        12, meanStress, varStress, nStress, 3
+    );
+    assertClose(stressAt12[0], 40.0f, 0.001f, "stress borrows its own nearest bucket");
+    assertClose(stressAt12[2], 0.4f, 0.001f, "borrowed stress confidence is reduced");
+
+    var empty = CoreMoodModel.resolveMetric(24, meanStress, varStress, zeroN, 3);
+    assertClose(empty[2], 0.0f, 0.001f, "no data means zero confidence");
+    return true;
+}
+
+(:test)
+function testClassifyAxesUsesPerAxisConfidence(logger as Test.Logger) as Boolean {
+    // Stress has a learned baseline (confidence 1), Body Battery does not
+    // (confidence 0), so stress is relative and battery is absolute.
+    var result = CoreMoodModel.classifyAxes(
+        60.0f, 70.0f, 40.0f, 100.0f, 0.0f, 100.0f,
+        1.0f, 0.0f, 20, -1, 20, 0, 0, 50.0f
+    );
+    assertClose(result[1] as Float, 2.0f, 0.001f, "stress uses relative z");
+    assertClose(result[2] as Float, 1.0f, 0.001f, "battery uses absolute z");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_WIRED);
+    return true;
+}

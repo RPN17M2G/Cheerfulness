@@ -48,7 +48,7 @@ Verify:
 - The glance view shows "Cheerfulness" text in the watch face scroll loop
 - Opening the widget shows a mood photo banner, a caption plate, a divider line, and a quote
 - The caption plate sits over the photo and leaves the quote area unchanged
-- "Why This Mood?" shows the full sentence plus current vs. baseline stress and battery
+- "Why This Mood?" shows the full sentence plus current vs. usual stress and battery, the same percentages used by the caption, time of day, and learning confidence
 - The white `CHAOS` badge appears only when the quote came from a chaos roll
 - UP/DOWN scroll the quote
 - SELECT opens the Options menu
@@ -57,7 +57,7 @@ Verify:
 - "Select Mood" → pick a mood forces that mood
 - "Mood Mode" switches between Time-aware (personal same-time baseline) and Absolute (fixed thresholds)
 - "Reset Learned Baseline" clears the learned history and falls back to absolute thresholds
-- Opening/closing the widget restores the last quote and caption for the same mood
+- Opening/closing the widget restores the last quote for the same mood and recomputes the caption from the current evaluation
 
 ---
 
@@ -104,7 +104,7 @@ The output `bin/Cheerfulness.iq` is what you upload to the store.
 ### Screenshots to Capture
 
 1. **Main view** — mood banner + caption plate + quote visible
-2. **Why This Mood?** — full sentence with current vs. baseline numbers
+2. **Why This Mood?** — full sentence with current vs. usual numbers and matching percentages
 3. **Options Menu** — "Next Quote", "Why This Mood?", "Main Screen Text", and "Select Mood" items
 4. **Mood Selection sub-menu** — the 4 mood options
 5. **Glance view** — appearing in the watch face scroll loop
@@ -142,7 +142,7 @@ A: The widget requires stress and body battery sensors. Entry-level and older wa
 A: Yes — run `python scripts/build_shards.py` after modifying the keyword lists in `scripts/extract_quotes.py`.
 
 **Q: How is the caption under the photo chosen?**
-A: It compares your current stress and body battery to your same-time-of-day baseline, then picks an approved sentence whose direction matches the actual change. Small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 (clamped to 5–95). The short form is used on the photo plate; the full sentence and the underlying numbers are in **Options → Why This Mood?**.
+A: It compares your current stress and body battery to your same-time-of-day baseline, then picks an approved sentence whose direction matches the actual change. Small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 (clamped to 5-95). The short form is used on the photo plate; the full sentence, the current vs usual numbers, and the same rounded percentages are in **Options → Why This Mood?**.
 
 **Q: Can I keep the main screen free of text?**
 A: Yes. Open **Options → Main Screen Text → Detail only**. The main screen then shows only the photo, mood banner, and quote, and the sentence appears exclusively in "Why This Mood?". The choice is remembered across restarts; **Show caption** restores the plate on the photo.

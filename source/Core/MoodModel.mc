@@ -141,12 +141,39 @@ module CoreMoodModel {
         todayDayKey as Number,
         absoluteStressMid as Float
     ) as Array<Numeric> {
+        return classifyAxes(
+            stress, bodyBattery, meanStress, varianceStress,
+            meanBB, varianceBB, confidence, confidence,
+            bucket, lastMood, lastBucket, lastEvalDay, todayDayKey,
+            absoluteStressMid
+        );
+    }
+
+    // Same as classify(), but each axis carries its own baseline confidence.
+    // Stress and Body Battery are recorded independently, so one can have a
+    // learned same-time baseline while the other still falls back to absolute.
+    function classifyAxes(
+        stress as Float,
+        bodyBattery as Float,
+        meanStress as Float,
+        varianceStress as Float,
+        meanBB as Float,
+        varianceBB as Float,
+        stressConfidence as Float,
+        bbConfidence as Float,
+        bucket as Number,
+        lastMood as Number,
+        lastBucket as Number,
+        lastEvalDay as Number,
+        todayDayKey as Number,
+        absoluteStressMid as Float
+    ) as Array<Numeric> {
         var zStress = blendedZ(
-            stress, meanStress, varianceStress, confidence,
+            stress, meanStress, varianceStress, stressConfidence,
             absoluteStressMid, ABS_STRESS_SPREAD
         );
         var zBB = blendedZ(
-            bodyBattery, meanBB, varianceBB, confidence,
+            bodyBattery, meanBB, varianceBB, bbConfidence,
             ABS_BB_MID, ABS_BB_SPREAD
         );
 
@@ -229,5 +256,54 @@ module CoreMoodModel {
         }
 
         return -1;
+    }
+
+    // Resolves one metric's baseline for a bucket. A missing bucket borrows the
+    // nearest populated bucket with reduced confidence. Returns
+    // [mean, variance, confidence]. With no data at all confidence is 0 and the
+    // caller falls back to the absolute threshold.
+    function resolveMetric(
+        bucket as Number,
+        mean as Array<Float>,
+        variance as Array<Float>,
+        n as Array<Number>,
+        maxDistance as Number
+    ) as Array<Float> {
+        var sourceBucket = nearestBucket(bucket, n, maxDistance);
+        if (sourceBucket < 0) {
+            return [0.0f, 0.0f, 0.0f];
+        }
+
+        var distance = bucket - sourceBucket;
+        if (distance < 0) {
+            distance = -distance;
+        }
+
+        var confidence = confidenceFor(n[sourceBucket]);
+        if (distance == 1) {
+            confidence = confidence * 0.6f;
+        } else if (distance == 2) {
+            confidence = confidence * 0.4f;
+        } else if (distance > 2) {
+            confidence = confidence * 0.25f;
+        }
+
+        return [mean[sourceBucket], variance[sourceBucket], confidence];
+    }
+
+    // Start of the history window to scan for one metric. A cold start (or a
+    // cursor older than the allowed history) scans the full bounded window so
+    // the baseline can actually be learned from the recorded history. Partial
+    // scans resume from their saved cursor on the next open.
+    function scanStart(
+        lastFrom as Number,
+        nowSec as Number,
+        maxScanSeconds as Number
+    ) as Number {
+        var floor = nowSec - maxScanSeconds;
+        if (lastFrom <= 0 or lastFrom > nowSec or lastFrom < floor) {
+            return floor;
+        }
+        return lastFrom;
     }
 }

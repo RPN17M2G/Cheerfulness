@@ -145,9 +145,9 @@ The quote is the product, so the description never takes quote space.
 ```
 
 - **A — caption plate:** opaque near-black plate at the bottom of the photo. Connect IQ's basic `Dc` has no alpha blending, so an opaque plate is used instead of a translucent scrim.
-- **C — detail view:** a **Why This Mood?** item in the Options menu opens a full-screen view with the full sentence plus current vs baseline stress, battery, time of day, and learning confidence.
+- **C — detail view:** a **Why This Mood?** item in the Options menu opens a full-screen view with the full sentence plus current vs usual stress and battery, the same rounded percentages used by the caption, time of day, and learning confidence.
 - **Short everywhere:** the plate always uses the `short` form and adapts between one and two lines based on measured text width. The long `text` is never shown on the plate.
-- **Stable:** the sentence is chosen once per mood evaluation and persisted with the active quote, so it does not flicker on redraw.
+- **Stable:** the sentence is deterministic for a given mood, direction, bucket, and day, and is recomputed from the current evaluation, so it does not flicker on redraw and never shows stale numbers.
 
 ### Special states
 

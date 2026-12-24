@@ -1,10 +1,11 @@
-import Toybox.Application;
 import Toybox.Lang;
 
-// Chooses, formats, and persists the phase 2 mood description. The copy itself
-// lives in the generated CoreMoodDescriptions module; this module only applies
-// the rules: dominant axis, truthful direction, deterministic pick, and the
-// special chaos / forced / learning / absolute states.
+// Chooses and formats the phase 2 mood description. The copy itself lives in
+// the generated CoreMoodDescriptions module; this module only applies the
+// rules: dominant axis, truthful direction, deterministic pick, and the special
+// chaos / forced / learning / absolute states. The sentence is recomputed from
+// the current snapshot on every refresh so the caption, the full sentence, and
+// the "Why This Mood?" numbers always describe the same evaluation.
 module CoreMoodDescription {
 
     const MODE_METRIC = 0;
@@ -27,25 +28,8 @@ module CoreMoodDescription {
     const SNAP_BUCKET = 7;
     const SNAP_DAY = 8;
     const SNAP_MODE = 9;
-
-    const VERSION = 2;
-
-    const KEY_VERSION = "moodDescVersion";
-    const KEY_LONG = "moodDescLong";
-    const KEY_SHORT = "moodDescShort";
-    const KEY_MODE = "moodDescMode";
-    const KEY_MOOD = "moodDescMood";
-    const KEY_BUCKET = "moodDescBucket";
-    const KEY_DAY = "moodDescDay";
-    const KEY_FORCED = "moodDescForced";
-    const KEY_CHAOS = "moodDescChaos";
-    const KEY_TIME = "moodDescTime";
-    const KEY_STRESS = "moodDescStress";
-    const KEY_MEAN_STRESS = "moodDescMeanStress";
-    const KEY_BB = "moodDescBB";
-    const KEY_MEAN_BB = "moodDescMeanBB";
-    const KEY_CONFIDENCE = "moodDescConfidence";
-    const KEY_SNAPSHOT_MODE = "moodDescSnapshotMode";
+    const SNAP_CONFIDENCE_STRESS = 10;
+    const SNAP_CONFIDENCE_BB = 11;
 
     const CHAOS_TEXT = "Chaos roll — a random perspective, not your calculated mood.";
     const CHAOS_SHORT = "Chaos roll — not your calculated mood!";
@@ -76,41 +60,36 @@ module CoreMoodDescription {
         var dayKey = _numAt(snapshot, SNAP_DAY, 0);
         var mode = _numAt(snapshot, SNAP_MODE, MODE_TIME);
 
-        if (_restore(mood, forced, chaotic, bucket, dayKey)) {
-            return;
-        }
-
         if (chaotic) {
-            _set(
-                CHAOS_TEXT, CHAOS_SHORT, MODE_CHAOS,
-                mood, bucket, dayKey, forced, true
-            );
+            _set(CHAOS_TEXT, CHAOS_SHORT, MODE_CHAOS, mood, bucket, dayKey);
             return;
         }
 
         if (forced) {
-            _setNeutral(mood, MODE_FORCED, bucket, dayKey, true, false);
+            _setNeutral(mood, MODE_FORCED, bucket, dayKey);
             return;
         }
 
         if (mode == MODE_ABSOLUTE_SETTING) {
-            _setNeutral(mood, MODE_ABSOLUTE, bucket, dayKey, false, false);
+            _setNeutral(mood, MODE_ABSOLUTE, bucket, dayKey);
             return;
         }
 
-        if (_floatAt(snapshot, SNAP_CONFIDENCE, 0.0f) <= 0.0f) {
+        if (_stressConfidence(snapshot) <= 0.0f and
+            _bbConfidence(snapshot) <= 0.0f) {
             _setLearning(mood, bucket, dayKey);
             return;
         }
 
         if (!_computeMetric(mood, snapshot, bucket, dayKey)) {
-            _setNeutral(mood, MODE_NEUTRAL, bucket, dayKey, false, false);
+            _setNeutral(mood, MODE_NEUTRAL, bucket, dayKey);
         }
     }
 
     // Used when the user resets the learned baseline or changes a setting.
+    // The sentence is always recomputed from the live snapshot on refresh, so
+    // clearing only needs to drop the in-memory selection.
     function clear() as Void {
-        _writeNumber(KEY_VERSION, 0);
         activeText = "";
         activeShort = "";
         activeMode = MODE_NEUTRAL;
@@ -231,12 +210,45 @@ module CoreMoodDescription {
         return matches[seed];
     }
 
-    function timeOfDay() as String {
-        return _timeOfDay;
-    }
+    // Lines shown under the full sentence in "Why This Mood?". The metric
+    // percentages are computed with the same helper and snapshot as the caption,
+    // so the two can never disagree.
+    function detailLines() as Array<String> {
+        var lines = [] as Array<String>;
+        var snapshot = _snapshot;
 
-    function snapshot() as Array<Numeric> {
-        return _snapshot;
+        if (activeMode == MODE_CHAOS) {
+            lines.add("This quote came from a chaos roll.");
+            lines.add("Your calculated mood returns next time.");
+        } else if (activeMode == MODE_FORCED) {
+            lines.add("Mood set from the menu.");
+            lines.add("Metrics are not used for this quote.");
+        } else if (activeMode == MODE_LEARNING) {
+            lines.add("Still learning your baseline.");
+            lines.add("Keep opening the widget over a few days.");
+        } else if (activeMode == MODE_ABSOLUTE) {
+            lines.add("Absolute mode — no personal baseline.");
+            lines.add(
+                "Stress " + _roundValue(_floatAt(snapshot, SNAP_STRESS, 0.0f)).toString() +
+                " · Battery " + _roundValue(_floatAt(snapshot, SNAP_BB, 0.0f)).toString()
+            );
+        } else {
+            lines.add(_metricLine(
+                "Stress", snapshot,
+                SNAP_STRESS, SNAP_MEAN_STRESS, _stressConfidence(snapshot)
+            ));
+            lines.add(_metricLine(
+                "Battery", snapshot,
+                SNAP_BB, SNAP_MEAN_BB, _bbConfidence(snapshot)
+            ));
+            lines.add(
+                _timeOfDay + " · " +
+                _roundValue(_floatAt(snapshot, SNAP_CONFIDENCE, 0.0f) * 100.0f).toString() +
+                "% learned"
+            );
+        }
+
+        return lines;
     }
 
     // ---------------------------------------------------------------------
@@ -255,19 +267,30 @@ module CoreMoodDescription {
         var bodyBattery = _floatAt(snapshot, SNAP_BB, 0.0f);
         var meanBB = _floatAt(snapshot, SNAP_MEAN_BB, 0.0f);
         var spreadBB = _spread(_floatAt(snapshot, SNAP_SPREAD_BB, 5.0f));
+        var stressConf = _stressConfidence(snapshot);
+        var bbConf = _bbConfidence(snapshot);
 
         var stressDelta = stress - meanStress;
         var bbDelta = bodyBattery - meanBB;
-        var stressRaw = _rawPct(stressDelta, meanStress);
-        var bbRaw = _rawPct(bbDelta, meanBB);
+        // An axis only makes a claim when it has its own learned baseline.
+        var stressRaw = stressConf > 0.0f
+            ? _rawPct(stressDelta, meanStress)
+            : 0.0f;
+        var bbRaw = bbConf > 0.0f
+            ? _rawPct(bbDelta, meanBB)
+            : 0.0f;
 
         // Too close to the baseline to claim a direction. Neutral copy wins.
         if (stressRaw < 5.0f and bbRaw < 5.0f) {
             return false;
         }
 
-        var stressPct = roundedPct(stressDelta, meanStress);
-        var bbPct = roundedPct(bbDelta, meanBB);
+        var stressPct = stressConf > 0.0f
+            ? roundedPct(stressDelta, meanStress)
+            : 0;
+        var bbPct = bbConf > 0.0f
+            ? roundedPct(bbDelta, meanBB)
+            : 0;
         var stressDirection = stressDelta >= 0.0f
             ? CoreMoodDescriptions.DIRECTION_UP
             : CoreMoodDescriptions.DIRECTION_DOWN;
@@ -292,7 +315,7 @@ module CoreMoodDescription {
             if (bothIndex >= 0) {
                 _apply(
                     mood, bothIndex, stressPct, bbPct, time,
-                    MODE_METRIC, bucket, dayKey, false, false
+                    MODE_METRIC, bucket, dayKey
                 );
                 return true;
             }
@@ -321,7 +344,7 @@ module CoreMoodDescription {
 
         _apply(
             mood, index, stressPct, bbPct, time,
-            MODE_METRIC, bucket, dayKey, false, false
+            MODE_METRIC, bucket, dayKey
         );
         return true;
     }
@@ -330,9 +353,7 @@ module CoreMoodDescription {
         mood as Number,
         mode as Number,
         bucket as Number,
-        dayKey as Number,
-        forced as Boolean,
-        chaotic as Boolean
+        dayKey as Number
     ) as Boolean {
         var index = selectIndex(
             mood,
@@ -346,14 +367,14 @@ module CoreMoodDescription {
         if (index < 0) {
             _set(
                 FALLBACK_TEXT, FALLBACK_SHORT, mode,
-                mood, bucket, dayKey, forced, chaotic
+                mood, bucket, dayKey
             );
             return false;
         }
 
         _apply(
             mood, index, 0, 0, timeOfDayForBucket(bucket),
-            mode, bucket, dayKey, forced, chaotic
+            mode, bucket, dayKey
         );
         return true;
     }
@@ -374,13 +395,13 @@ module CoreMoodDescription {
 
         if (index < 0) {
             return _setNeutral(
-                mood, MODE_NEUTRAL, bucket, dayKey, false, false
+                mood, MODE_NEUTRAL, bucket, dayKey
             );
         }
 
         _apply(
             mood, index, 0, 0, timeOfDayForBucket(bucket),
-            MODE_LEARNING, bucket, dayKey, false, false
+            MODE_LEARNING, bucket, dayKey
         );
         return true;
     }
@@ -393,9 +414,7 @@ module CoreMoodDescription {
         time as String,
         mode as Number,
         bucket as Number,
-        dayKey as Number,
-        forced as Boolean,
-        chaotic as Boolean
+        dayKey as Number
     ) as Void {
         var texts = CoreMoodDescriptions.TEXTS[mood] as Array<String>;
         var shorts = CoreMoodDescriptions.SHORTS[mood] as Array<String>;
@@ -404,19 +423,15 @@ module CoreMoodDescription {
             index < 0 or index >= texts.size() or index >= shorts.size()) {
             _set(
                 FALLBACK_TEXT, FALLBACK_SHORT, mode,
-                mood, bucket, dayKey, forced, chaotic
+                mood, bucket, dayKey
             );
             return;
         }
 
         var longText = formatText(texts[index], stressPct, bbPct, time);
         var shortText = formatText(shorts[index], stressPct, bbPct, time);
-        _set(longText, shortText, mode, mood, bucket, dayKey, forced, chaotic);
+        _set(longText, shortText, mode, mood, bucket, dayKey);
     }
-
-    // ---------------------------------------------------------------------
-    // Persistence
-    // ---------------------------------------------------------------------
 
     function _set(
         longText as String,
@@ -424,94 +439,80 @@ module CoreMoodDescription {
         mode as Number,
         mood as Number,
         bucket as Number,
-        dayKey as Number,
-        forced as Boolean,
-        chaotic as Boolean
+        dayKey as Number
     ) as Void {
         activeText = longText;
         activeShort = shortText;
         activeMode = mode;
         activeMood = mood;
         _timeOfDay = timeOfDayForBucket(bucket);
-
-        _writeString(KEY_LONG, longText);
-        _writeString(KEY_SHORT, shortText);
-        _writeNumber(KEY_MODE, mode);
-        _writeNumber(KEY_MOOD, mood);
-        _writeNumber(KEY_BUCKET, bucket);
-        _writeNumber(KEY_DAY, dayKey);
-        _writeBoolean(KEY_FORCED, forced);
-        _writeBoolean(KEY_CHAOS, chaotic);
-        _writeString(KEY_TIME, _timeOfDay);
-
-        _writeFloat(KEY_STRESS, _floatAt(_snapshot, SNAP_STRESS, 0.0f));
-        _writeFloat(KEY_MEAN_STRESS, _floatAt(_snapshot, SNAP_MEAN_STRESS, 0.0f));
-        _writeFloat(KEY_BB, _floatAt(_snapshot, SNAP_BB, 0.0f));
-        _writeFloat(KEY_MEAN_BB, _floatAt(_snapshot, SNAP_MEAN_BB, 0.0f));
-        _writeFloat(KEY_CONFIDENCE, _floatAt(_snapshot, SNAP_CONFIDENCE, 0.0f));
-        _writeNumber(KEY_SNAPSHOT_MODE, _numAt(_snapshot, SNAP_MODE, MODE_TIME));
-
-        _writeNumber(KEY_VERSION, VERSION);
     }
 
-    function _restore(
-        mood as Number,
-        forced as Boolean,
-        chaotic as Boolean,
-        bucket as Number,
-        dayKey as Number
-    ) as Boolean {
-        if (_readNumber(KEY_VERSION, 0) != VERSION) {
-            return false;
-        }
-        if (_readNumber(KEY_MOOD, -1) != mood) {
-            return false;
-        }
-        if (_readNumber(KEY_BUCKET, -1) != bucket) {
-            return false;
-        }
-        if (_readNumber(KEY_DAY, -1) != dayKey) {
-            return false;
-        }
-        if (_readBoolean(KEY_FORCED, false) != forced) {
-            return false;
-        }
-        if (_readBoolean(KEY_CHAOS, false) != chaotic) {
-            return false;
+    // ---------------------------------------------------------------------
+    // Detail formatting
+    // ---------------------------------------------------------------------
+
+    // One metric row for the detail view. The displayed values are rounded to
+    // whole points and the percentage uses the exact same roundedPct() result
+    // as the caption. Below 5% (what the caption treats as neutral) it says
+    // "near usual" instead of inventing a percentage.
+    function _metricLine(
+        label as String,
+        snapshot as Array<Numeric>,
+        valueIndex as Number,
+        meanIndex as Number,
+        confidence as Float
+    ) as String {
+        var value = _floatAt(snapshot, valueIndex, 0.0f);
+        var rounded = _roundValue(value).toString();
+        if (confidence <= 0.0f) {
+            return label + " " + rounded + " · no baseline yet";
         }
 
-        var longText = _readString(KEY_LONG, "");
-        var shortText = _readString(KEY_SHORT, "");
-        if (longText.length() == 0 or shortText.length() == 0) {
-            return false;
+        var mean = _floatAt(snapshot, meanIndex, 0.0f);
+        var delta = value - mean;
+        var raw = _rawPct(delta, mean);
+        var meanText = _roundValue(mean).toString();
+        if (raw < 5.0f) {
+            return label + " " + rounded + " / usual " + meanText + ": near usual";
         }
 
-        activeText = longText;
-        activeShort = shortText;
-        activeMode = _readNumber(KEY_MODE, MODE_NEUTRAL);
-        activeMood = mood;
-        _timeOfDay = _readString(KEY_TIME, timeOfDayForBucket(bucket));
-
-        // Keep the detail view truthful: restore the metrics that produced the
-        // persisted sentence, not whatever the sensor reads now.
-        var restored = [] as Array<Numeric>;
-        restored.add(_readFloat(KEY_STRESS, 0.0f));
-        restored.add(_readFloat(KEY_MEAN_STRESS, 0.0f));
-        restored.add(5.0f);
-        restored.add(_readFloat(KEY_BB, 0.0f));
-        restored.add(_readFloat(KEY_MEAN_BB, 0.0f));
-        restored.add(5.0f);
-        restored.add(_readFloat(KEY_CONFIDENCE, 0.0f));
-        restored.add(bucket);
-        restored.add(dayKey);
-        restored.add(_readNumber(KEY_SNAPSHOT_MODE, MODE_TIME));
-        _snapshot = restored;
-        return true;
+        var pct = roundedPct(delta, mean);
+        var sign = delta >= 0.0f ? "+" : "-";
+        return label + " " + rounded + " / usual " + meanText + ": " +
+            sign + pct.toString() + "%";
     }
 
     // ---------------------------------------------------------------------
     // Small helpers
     // ---------------------------------------------------------------------
+
+    function _stressConfidence(snapshot as Array<Numeric>) as Float {
+        if (snapshot.size() > SNAP_CONFIDENCE_STRESS) {
+            return _floatAt(
+                snapshot, SNAP_CONFIDENCE_STRESS,
+                _floatAt(snapshot, SNAP_CONFIDENCE, 0.0f)
+            );
+        }
+        return _floatAt(snapshot, SNAP_CONFIDENCE, 0.0f);
+    }
+
+    function _bbConfidence(snapshot as Array<Numeric>) as Float {
+        if (snapshot.size() > SNAP_CONFIDENCE_BB) {
+            return _floatAt(
+                snapshot, SNAP_CONFIDENCE_BB,
+                _floatAt(snapshot, SNAP_CONFIDENCE, 0.0f)
+            );
+        }
+        return _floatAt(snapshot, SNAP_CONFIDENCE, 0.0f);
+    }
+
+    function _roundValue(value as Float) as Number {
+        if (value >= 0.0f) {
+            return (value + 0.5f).toNumber();
+        }
+        return (value - 0.5f).toNumber();
+    }
 
     function _replace(source as String, token as String, value as String) as String {
         var result = "";
@@ -598,82 +599,6 @@ module CoreMoodDescription {
         }
         if (value instanceof Number) {
             return (value as Number).toFloat();
-        }
-        return defaultValue;
-    }
-
-    function _writeString(key as String, value as String) as Void {
-        try {
-            Application.Storage.setValue(key, value);
-        } catch (exception) {
-            // Storage pressure must not break the widget.
-        }
-    }
-
-    function _writeNumber(key as String, value as Number) as Void {
-        try {
-            Application.Storage.setValue(key, value);
-        } catch (exception) {
-            // Storage pressure must not break the widget.
-        }
-    }
-
-    function _writeFloat(key as String, value as Float) as Void {
-        try {
-            Application.Storage.setValue(key, value);
-        } catch (exception) {
-            // Storage pressure must not break the widget.
-        }
-    }
-
-    function _writeBoolean(key as String, value as Boolean) as Void {
-        try {
-            Application.Storage.setValue(key, value);
-        } catch (exception) {
-            // Storage pressure must not break the widget.
-        }
-    }
-
-    function _readString(key as String, defaultValue as String) as String {
-        var stored = Application.Storage.getValue(key);
-        if (stored instanceof String) {
-            return stored as String;
-        }
-        return defaultValue;
-    }
-
-    function _readNumber(key as String, defaultValue as Number) as Number {
-        var stored = Application.Storage.getValue(key);
-        if (stored instanceof Number) {
-            return stored as Number;
-        }
-        if (stored instanceof Float) {
-            return (stored as Float).toNumber();
-        }
-        if (stored instanceof String) {
-            var parsed = (stored as String).toNumber();
-            if (parsed != null) {
-                return parsed as Number;
-            }
-        }
-        return defaultValue;
-    }
-
-    function _readFloat(key as String, defaultValue as Float) as Float {
-        var stored = Application.Storage.getValue(key);
-        if (stored instanceof Float) {
-            return stored as Float;
-        }
-        if (stored instanceof Number) {
-            return (stored as Number).toFloat();
-        }
-        return defaultValue;
-    }
-
-    function _readBoolean(key as String, defaultValue as Boolean) as Boolean {
-        var stored = Application.Storage.getValue(key);
-        if (stored instanceof Boolean) {
-            return stored as Boolean;
         }
         return defaultValue;
     }

@@ -27,6 +27,30 @@ function descriptionSnapshot(
     return result;
 }
 
+function descriptionSnapshotAxes(
+    stress as Float,
+    meanStress as Float,
+    spreadStress as Float,
+    bodyBattery as Float,
+    meanBB as Float,
+    spreadBB as Float,
+    stressConfidence as Float,
+    bbConfidence as Float,
+    bucket as Number,
+    dayKey as Number,
+    mode as Number
+) as Array<Numeric> {
+    var result = descriptionSnapshot(
+        stress, meanStress, spreadStress,
+        bodyBattery, meanBB, spreadBB,
+        (stressConfidence + bbConfidence) * 0.5f,
+        bucket, dayKey, mode
+    );
+    result.add(stressConfidence);
+    result.add(bbConfidence);
+    return result;
+}
+
 function refreshDescriptionForTest(
     mood as Number,
     stress as Float,
@@ -240,7 +264,7 @@ function testDescriptionChaosCopy(logger as Test.Logger) as Boolean {
 }
 
 (:test)
-function testDescriptionDeterministicAndStable(logger as Test.Logger) as Boolean {
+function testDescriptionDeterministicButNotStale(logger as Test.Logger) as Boolean {
     var first = refreshDescriptionForTest(
         0, 30.0f, 50.0f, 49.0f, 50.0f, 1.0f, 20, 100
     );
@@ -249,8 +273,8 @@ function testDescriptionDeterministicAndStable(logger as Test.Logger) as Boolean
     );
     Test.assertEqual(first, second);
 
-    // Same mood, bucket, and day: the persisted sentence wins even if the live
-    // metrics move slightly. This prevents flicker on redraw.
+    // Same mood, bucket, and day, but the live metrics moved: the sentence must
+    // stay truthful to the current snapshot instead of restoring stale numbers.
     CoreMoodDescription.refresh(
         0, false, false,
         descriptionSnapshot(
@@ -259,7 +283,118 @@ function testDescriptionDeterministicAndStable(logger as Test.Logger) as Boolean
             1.0f, 20, 100, 0
         )
     );
-    Test.assertEqual(CoreMoodDescription.activeText, first);
+    Test.assertMessage(
+        CoreMoodDescription.activeShort.find("30%") != null,
+        "main caption updates to the new percentage: " +
+        CoreMoodDescription.activeShort
+    );
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("30%") != null,
+        "detail sentence uses the same new percentage"
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertMessage(
+        lines[0].find("-30%") != null,
+        "detail metrics use the same new percentage: " + lines[0]
+    );
+    return true;
+}
+
+(:test)
+function testDetailLinesMatchCaptionPercentage(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshot(
+            29.6f, 50.4f, 10.0f,
+            49.6f, 50.0f, 10.0f,
+            1.0f, 20, 100, 0
+        )
+    );
+
+    Test.assertMessage(
+        CoreMoodDescription.activeShort.find("40%") != null,
+        "caption shows the rounded stress drop: " +
+        CoreMoodDescription.activeShort
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines.size(), 3);
+    Test.assertMessage(
+        lines[0].find("Stress 30") != null and lines[0].find("usual 50") != null and
+        lines[0].find("-40%") != null,
+        "detail shows the same rounded points and percentage: " + lines[0]
+    );
+    Test.assertMessage(
+        lines[1].find("near usual") != null,
+        "small battery delta does not invent a percentage: " + lines[1]
+    );
+    Test.assertMessage(
+        lines[2].find("100% learned") != null,
+        "learning confidence is shown: " + lines[2]
+    );
+    return true;
+}
+
+(:test)
+function testDetailLinesMatchBothAxisPercentages(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        1, false, false,
+        descriptionSnapshot(
+            30.0f, 50.0f, 10.0f,
+            75.0f, 50.0f, 10.0f,
+            1.0f, 20, 100, 0
+        )
+    );
+
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("40%") != null and
+        CoreMoodDescription.activeText.find("50%") != null,
+        "full sentence uses both axis percentages: " +
+        CoreMoodDescription.activeText
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertMessage(
+        lines[0].find("-40%") != null,
+        "stress row matches the sentence: " + lines[0]
+    );
+    Test.assertMessage(
+        lines[1].find("+50%") != null,
+        "battery row matches the sentence: " + lines[1]
+    );
+    return true;
+}
+
+(:test)
+function testUnlearnedAxisIsNotComparedToZero(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotAxes(
+            30.0f, 50.0f, 10.0f,
+            70.0f, 0.0f, 10.0f,
+            1.0f, 0.0f, 20, 100, 0
+        )
+    );
+
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("40%") != null,
+        "caption uses only the learned stress axis: " +
+        CoreMoodDescription.activeText
+    );
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("95%") == null,
+        "unlearned battery axis never produces a 95% claim"
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertMessage(
+        lines[0].find("-40%") != null,
+        "learned stress row matches the caption: " + lines[0]
+    );
+    Test.assertMessage(
+        lines[1].find("no baseline yet") != null,
+        "unlearned battery row is marked as lacking a baseline: " + lines[1]
+    );
     return true;
 }
 

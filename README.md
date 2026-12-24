@@ -22,7 +22,7 @@ Built in the Open. Completely free to use, no ads, and 100% open source.
 
 ## How It Works
 
-Each time you open the widget, Cheerfulness reads the last 10 minutes of your stress and body battery data and compares it to your own recent history for the same half-hour of the day:
+Each time you open the widget, Cheerfulness reads your recent stress and body battery data and compares it to your own recent history for the same half-hour of the day:
 
 | Mood | Stress vs. your baseline | Body Battery vs. your baseline | Content |
 |------|--------------------------|-------------------------------|---------|
@@ -33,7 +33,7 @@ Each time you open the widget, Cheerfulness reads the last 10 minutes of your st
 
 The energy axis also carries a gentle time-of-day prior: being above your baseline is easier to reach in the morning and harder late in the evening. That preserves the natural rhythm - most mornings lean Wired/Prime, most evenings lean Resting/Burnout - while still letting a genuinely bad morning register as Burnout.
 
-On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first). Each later open folds the newest samples into a per-half-hour exponentially weighted mean and variance. It never compares a reading against itself: the current day and current half-hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
+On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first across resumable opens). Each later open folds the newest samples into a per-half-hour exponentially weighted mean and variance. Each metric keeps its own baseline and confidence, so stress and body battery never share counts or compare against each other's data. It never compares a reading against itself: the current day and current half-hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
 
 A 3% chaos roll occasionally serves a quote from a random mood to introduce fresh perspectives.
 
@@ -41,7 +41,7 @@ A 3% chaos roll occasionally serves a quote from a random mood to introduce fres
 
 Each mood carries a set of approved one-line captions. The widget picks one deterministically per mood, half-hour bucket, and day, then shows it on an opaque plate at the bottom of the photo area. The plate uses the short form on every screen size, wraps to as many lines as the text needs, and never reduces the quote area. Both the caption and the quote are wrapped to the chord of the round display, so no line hides behind the bezel.
 
-The full sentence is always available from **Options → Why This Mood?**, together with current vs. baseline stress, body battery, time of day, and learning confidence. A small white `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
+The full sentence is always available from **Options → Why This Mood?**, together with current vs. usual stress and body battery, the same rounded percentages used by the caption, time of day, and learning confidence. It is recomputed from the current evaluation rather than restored from an older one, so the caption and detail always describe the same numbers. A small white `CHAOS` badge replaces the old `~` marker whenever the current quote came from a chaos roll; it hides itself if it would overlap the mood label.
 
 Prefer the original, text-free main screen? **Options → Main Screen Text → Detail only** keeps the sentence exclusively in "Why This Mood?"; **Show caption** (the default) puts the short form back on the photo. Very small displays hide the plate automatically when it would collide with the mood label, and the sentence stays in the detail view.
 
@@ -79,7 +79,7 @@ source/
     Biometrics.mc                   - Orchestration: time-aware + absolute paths, chaos roll
     MoodModel.mc                    - Pure baseline math, time prior, hysteresis, classification
     MoodBaseline.mc                 - Storage + lazy SensorHistory backfill and folding
-    MoodDescription.mc              - Caption selection, formatting, persistence, special states
+    MoodDescription.mc              - Caption and detail-line selection, formatting, special states
     MoodDescriptions.mc             - Generated approved copy tables (do not edit)
     Mood.mc                         - Mood enum, labels, bitmap IDs
     QuoteEngine.mc                  - Random quote picker with shard scanning
