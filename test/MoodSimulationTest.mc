@@ -4,15 +4,17 @@ import Toybox.Test;
 // Deterministic multi-day end-to-end simulation.
 //
 // Each run creates a synthetic watch wearer with a per-bucket stress and Body
-// Battery profile, feeds 5 days of history through the production baseline
-// folding path, then simulates opening the widget on day 6 for one of the four
-// mood quadrants. It checks that:
-//   - the learned baseline matches the synthetic history after 5 days,
+// Battery profile, feeds 60 days (2 months) of history through the production
+// baseline folding path, then simulates opening the widget on day 61 for one of
+// the four mood quadrants. It checks that:
+//   - the learned baseline matches the synthetic 2-month history,
 //   - both metrics reach full confidence independently,
 //   - the mood matches the injected physiological state,
 //   - the caption and "Why This Mood?" rows show the same percentages.
 //
 // 100 runs are executed (80 full-data, 10 stress-only, 10 battery-only).
+
+const SIM_HISTORY_DAYS = 60;
 
 var _simRngState as Number = 1;
 
@@ -74,6 +76,10 @@ function _simZeroNumbers() as Array<Number> {
         result.add(0);
     }
     return result;
+}
+
+function _simBetweenMealsBucket(bucket as Number) as Boolean {
+    return bucket % 6 == 0;
 }
 
 function _simBucketPattern(bucket as Number) as Number {
@@ -171,15 +177,19 @@ function _simRun(sim as Number, mode as Number) as Void {
     var baseStress = (30 + _simRand(26)).toFloat();
     var baseBB = (38 + _simRand(33)).toFloat();
     var targetBucket = 14 + _simRand(28);
-    var todayKey = 6;
-    var evalDayKey = 6;
+    var todayKey = SIM_HISTORY_DAYS + 1;
+    var evalDayKey = SIM_HISTORY_DAYS + 1;
     var targetStressDays = [] as Array<Float>;
     var targetBBDays = [] as Array<Float>;
 
-    // Feed 5 complete past days, every bucket, two samples per bucket per day.
-    for (var dayIndex = 0; dayIndex < 5; dayIndex++) {
+    // Feed 60 complete past days (2 months), two samples per day for the target
+    // bucket and a representative spread of time-of-day buckets.
+    for (var dayIndex = 0; dayIndex < SIM_HISTORY_DAYS; dayIndex++) {
         var dayKey = dayIndex + 1;
         for (var bucket = 0; bucket < CoreMoodModel.BUCKETS; bucket++) {
+            if (bucket != targetBucket and !_simBetweenMealsBucket(bucket)) {
+                continue;
+            }
             var pattern = _simBucketPattern(bucket).toFloat();
 
             if (hasStress) {
@@ -283,7 +293,7 @@ function _simRun(sim as Number, mode as Number) as Void {
     if (hasStress) {
         assertClose(
             resolvedStress[0], expectedStress, 0.05f,
-            tag + ": stress baseline matches 5 days of history"
+            tag + ": stress baseline matches 2 months of history"
         );
         assertClose(confStress, 1.0f, 0.001f, tag + ": stress fully learned");
         Test.assertEqual(nStress[targetBucket], CoreMoodModel.N_FULL);
@@ -296,7 +306,7 @@ function _simRun(sim as Number, mode as Number) as Void {
     if (hasBB) {
         assertClose(
             resolvedBB[0], expectedBB, 0.05f,
-            tag + ": battery baseline matches 5 days of history"
+            tag + ": battery baseline matches 2 months of history"
         );
         assertClose(confBB, 1.0f, 0.001f, tag + ": battery fully learned");
         Test.assertEqual(nBB[targetBucket], CoreMoodModel.N_FULL);
@@ -429,7 +439,7 @@ function _simRun(sim as Number, mode as Number) as Void {
 }
 
 (:test)
-function testHundredMultiDaySimulations(logger as Test.Logger) as Boolean {
+function testHundredTwoMonthSimulations(logger as Test.Logger) as Boolean {
     for (var sim = 0; sim < 100; sim++) {
         var mode = 0;
         if (sim >= 80 and sim < 90) {
