@@ -94,7 +94,7 @@ source/
 test/
     MoodModelTest.mc                - Unit tests for the pure mood math
     MoodDescriptionTest.mc          - Caption selection, rounding, truthfulness, special states
-    MoodSimulationTest.mc           - 100 deterministic two-month end-to-end simulations
+    MoodSimulationTest.mc           - 100 deterministic two-month simulations with daily evaluations
 scripts/
     build_descriptions.py           - Validate approved copy + generate MoodDescriptions.mc
     build_review_sheet.py           - Render content/mood_descriptions_review.md from JSON
@@ -150,7 +150,7 @@ monkeyc -d fr255m -f monkey.jungle -o bin/test.prg -y /path/to/developer_key.der
 monkeydo bin/test.prg fr255m /t
 ```
 
-The verification stage compiles and runs every `(:test)` function, including the 100 deterministic two-month simulations in `test/MoodSimulationTest.mc`. Each simulation feeds 60 days of synthetic stress and body battery history through the production baseline folding path, evaluates day 61 for a target mood quadrant, and checks baseline accuracy, per-axis confidence, classification, and caption/detail percentage consistency. Passing verification requires all tests to report `PASSED`.
+The verification stage compiles and runs every `(:test)` function, including the 100 deterministic two-month simulations in `test/MoodSimulationTest.mc`. Each simulation feeds 60 days of synthetic stress and body battery history through the production baseline folding path and evaluates the widget every day from day 1 through day 61 (6,100 evaluations total). It checks the learning progression (`0% -> 25% -> 50% -> 75% -> 100%`), baseline accuracy at every day, per-axis confidence independence, stable mood classification, repeated-refresh determinism, and exact consistency between caption percentages and the "Why This Mood?" rows. Passing verification requires all tests to report `PASSED`.
 
 ### Supported Devices
 

@@ -1,18 +1,23 @@
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Test;
 
-// Deterministic multi-day end-to-end simulation.
+// Deterministic two-month end-to-end simulation.
 //
 // Each run creates a synthetic watch wearer with a per-bucket stress and Body
-// Battery profile, feeds 60 days (2 months) of history through the production
-// baseline folding path, then simulates opening the widget on day 61 for one of
-// the four mood quadrants. It checks that:
-//   - the learned baseline matches the synthetic 2-month history,
-//   - both metrics reach full confidence independently,
-//   - the mood matches the injected physiological state,
-//   - the caption and "Why This Mood?" rows show the same percentages.
+// Battery profile and then evaluates the widget once per day for 60 days plus
+// a final day-61 evaluation. History is fed through the production baseline
+// folding path; evaluation uses the production resolver, classifier, and
+// description/detail formatter. It checks that:
+//   - day 1 shows the learning state with no invented percentages,
+//   - confidence grows 0% -> 25% -> 50% -> 75% -> 100% over the first days,
+//   - baseline means match the synthetic history at every checkpoint,
+//   - the same current deviation always yields the same mood quadrant,
+//   - the caption and "Why This Mood?" rows stay consistent every day,
+//   - a repeated refresh on the same day is deterministic.
 //
-// 100 runs are executed (80 full-data, 10 stress-only, 10 battery-only).
+// 100 runs are executed (80 full-data, 10 stress-only, 10 battery-only),
+// with 61 daily evaluations per run (6,100 evaluations total).
 
 const SIM_HISTORY_DAYS = 60;
 
@@ -62,6 +67,16 @@ function _simRound(value as Float) as Number {
     return (value - 0.5f).toNumber();
 }
 
+function _simStrEqual(a as String, b as String) as Boolean {
+    if (a.length() != b.length()) {
+        return false;
+    }
+    if (a.length() == 0) {
+        return true;
+    }
+    return a.find(b) == 0;
+}
+
 function _simZeroFloats() as Array<Float> {
     var result = [] as Array<Float>;
     for (var i = 0; i < CoreMoodModel.BUCKETS; i++) {
@@ -84,14 +99,6 @@ function _simBetweenMealsBucket(bucket as Number) as Boolean {
 
 function _simBucketPattern(bucket as Number) as Number {
     return (bucket * 7 + 3) % 9 - 4;
-}
-
-function _simExpectedMean(dayMeans as Array<Float>) as Float {
-    var mean = dayMeans[0];
-    for (var i = 1; i < dayMeans.size(); i++) {
-        mean = mean + CoreMoodModel.ALPHA * (dayMeans[i] - mean);
-    }
-    return mean;
 }
 
 function _simPercentToken(delta as Float, mean as Float) as String {
@@ -128,6 +135,52 @@ function _simMetricRow(
         _simPercentToken(delta, mean);
 }
 
+// Checks every percentage token in a user-facing caption against the values
+// computed from the live snapshot. Short forms may omit the number entirely.
+function _simValidateCaption(
+    text as String,
+    allowedA as String,
+    allowedB as String,
+    requireToken as Boolean
+) as Boolean {
+    var length = text.length();
+    var found = false;
+
+    for (var i = 0; i < length; i++) {
+        var ch = text.substring(i, i + 1);
+        if (!_simStrEqual(ch, "%")) {
+            continue;
+        }
+
+        var start = i;
+        while (start > 0) {
+            var prev = text.substring(start - 1, start);
+            if ("0123456789".find(prev) == null) {
+                break;
+            }
+            start -= 1;
+        }
+
+        var token = text.substring(start, i + 1);
+        var matched = false;
+        if (allowedA.length() > 0 and _simStrEqual(token, allowedA)) {
+            matched = true;
+        }
+        if (allowedB.length() > 0 and _simStrEqual(token, allowedB)) {
+            matched = true;
+        }
+        if (!matched) {
+            return false;
+        }
+        found = true;
+    }
+
+    if (requireToken and !found) {
+        return false;
+    }
+    return true;
+}
+
 function _simFeedDayPair(
     accSum as Array<Float>,
     accN as Array<Number>,
@@ -156,7 +209,7 @@ function _simRun(sim as Number, mode as Number) as Void {
     // mode 0 = both metrics, 1 = stress only, 2 = battery only
     var hasStress = mode != 2;
     var hasBB = mode != 1;
-    var tag = "sim " + sim.toString() + " mode " + mode.toString();
+    var baseTag = "sim " + sim.toString() + " mode " + mode.toString();
 
     _simSeed(1000 + sim * 97);
 
@@ -177,15 +230,316 @@ function _simRun(sim as Number, mode as Number) as Void {
     var baseStress = (30 + _simRand(26)).toFloat();
     var baseBB = (38 + _simRand(33)).toFloat();
     var targetBucket = 14 + _simRand(28);
-    var todayKey = SIM_HISTORY_DAYS + 1;
-    var evalDayKey = SIM_HISTORY_DAYS + 1;
-    var targetStressDays = [] as Array<Float>;
-    var targetBBDays = [] as Array<Float>;
 
-    // Feed 60 complete past days (2 months), two samples per day for the target
-    // bucket and a representative spread of time-of-day buckets.
-    for (var dayIndex = 0; dayIndex < SIM_HISTORY_DAYS; dayIndex++) {
-        var dayKey = dayIndex + 1;
+    // Hold one mood quadrant per simulation so consistency can be checked
+    // across every learning stage and all 60 days.
+    var quadrant = sim % 4;
+    var stressHigh = quadrant == 2 or quadrant == 3;
+    var bbHigh = quadrant == 1 or quadrant == 3;
+
+    var expectedStress = 0.0f;
+    var expectedBB = 0.0f;
+
+    // Evaluate once per day for 60 days, then once more on day 61 with all
+    // 60 completed days in the baseline.
+    for (var dayNumber = 1; dayNumber <= SIM_HISTORY_DAYS + 1; dayNumber++) {
+        var dayTag = baseTag + " day " + dayNumber.toString();
+        var completedDays = dayNumber - 1;
+        var expectedConf = hasStress or hasBB
+            ? CoreMoodModel.confidenceFor(completedDays)
+            : 0.0f;
+        var expectedN = completedDays > CoreMoodModel.N_FULL
+            ? CoreMoodModel.N_FULL
+            : completedDays;
+
+        var currentStress = 0.0f;
+        if (hasStress and completedDays > 0) {
+            var deltaStress = _simMaxFloat(20.0f, expectedStress * 0.45f);
+            var desiredStress = stressHigh
+                ? expectedStress + deltaStress
+                : expectedStress - deltaStress;
+            if (completedDays < CoreMoodModel.N_FULL) {
+                // Partial confidence still blends with absolute thresholds, so
+                // keep the injected reading unambiguous for both scales.
+                if (stressHigh and desiredStress < 80.0f) {
+                    desiredStress = 80.0f;
+                }
+                if (!stressHigh and desiredStress > 20.0f) {
+                    desiredStress = 20.0f;
+                }
+            }
+            currentStress = _simClamp(desiredStress);
+        } else {
+            currentStress = stressHigh ? 80.0f : 20.0f;
+        }
+
+        var currentBB = 0.0f;
+        if (hasBB and completedDays > 0) {
+            var deltaBB = _simMaxFloat(20.0f, expectedBB * 0.45f);
+            var desiredBB = bbHigh
+                ? expectedBB + deltaBB
+                : expectedBB - deltaBB;
+            if (completedDays < CoreMoodModel.N_FULL) {
+                if (bbHigh and desiredBB < 80.0f) {
+                    desiredBB = 80.0f;
+                }
+                if (!bbHigh and desiredBB > 20.0f) {
+                    desiredBB = 20.0f;
+                }
+            }
+            currentBB = _simClamp(desiredBB);
+        } else {
+            currentBB = bbHigh ? 80.0f : 20.0f;
+        }
+
+        // A live reading in the current bucket is skipped from the baseline,
+        // but its arrival still folds the previous completed day.
+        if (hasStress) {
+            var flushed = CoreMoodBaseline._foldSample(
+                accSumStress, accNStress, accDayStress,
+                meanStress, varStress, nStress,
+                targetBucket, dayNumber, currentStress,
+                dayNumber, targetBucket
+            );
+            Test.assertMessage(
+                flushed == (completedDays > 0),
+                dayTag + ": stress live sample folds prior day exactly when expected"
+            );
+        }
+        if (hasBB) {
+            var flushed = CoreMoodBaseline._foldSample(
+                accSumBB, accNBB, accDayBB,
+                meanBB, varBB, nBB,
+                targetBucket, dayNumber, currentBB,
+                dayNumber, targetBucket
+            );
+            Test.assertMessage(
+                flushed == (completedDays > 0),
+                dayTag + ": battery live sample folds prior day exactly when expected"
+            );
+        }
+
+        var resolvedStress = CoreMoodModel.resolveMetric(
+            targetBucket, meanStress, varStress, nStress,
+            CoreMoodBaseline.NEAREST_BUCKET_DISTANCE
+        );
+        var resolvedBB = CoreMoodModel.resolveMetric(
+            targetBucket, meanBB, varBB, nBB,
+            CoreMoodBaseline.NEAREST_BUCKET_DISTANCE
+        );
+        var confStress = resolvedStress[2];
+        var confBB = resolvedBB[2];
+
+        if (hasStress and completedDays > 0) {
+            assertClose(
+                resolvedStress[0], expectedStress, 0.05f,
+                dayTag + ": stress baseline matches ongoing history"
+            );
+            assertClose(
+                confStress, expectedConf, 0.001f,
+                dayTag + ": stress confidence grows with days"
+            );
+            Test.assertEqual(nStress[targetBucket], expectedN);
+            Test.assertMessage(
+                resolvedStress[1] > 0.0f,
+                dayTag + ": stress variance is positive"
+            );
+        } else if (!hasStress) {
+            assertClose(confStress, 0.0f, 0.001f, dayTag + ": stress unlearned");
+            assertClose(resolvedStress[0], 0.0f, 0.001f, dayTag + ": no stress mean");
+            Test.assertEqual(nStress[targetBucket], 0);
+        } else {
+            assertClose(confStress, 0.0f, 0.001f, dayTag + ": day 1 stress not learned");
+            Test.assertEqual(nStress[targetBucket], 0);
+        }
+
+        if (hasBB and completedDays > 0) {
+            assertClose(
+                resolvedBB[0], expectedBB, 0.05f,
+                dayTag + ": battery baseline matches ongoing history"
+            );
+            assertClose(
+                confBB, expectedConf, 0.001f,
+                dayTag + ": battery confidence grows with days"
+            );
+            Test.assertEqual(nBB[targetBucket], expectedN);
+            Test.assertMessage(
+                resolvedBB[1] > 0.0f,
+                dayTag + ": battery variance is positive"
+            );
+        } else if (!hasBB) {
+            assertClose(confBB, 0.0f, 0.001f, dayTag + ": battery unlearned");
+            assertClose(resolvedBB[0], 0.0f, 0.001f, dayTag + ": no battery mean");
+            Test.assertEqual(nBB[targetBucket], 0);
+        } else {
+            assertClose(confBB, 0.0f, 0.001f, dayTag + ": day 1 battery not learned");
+            Test.assertEqual(nBB[targetBucket], 0);
+        }
+
+        var classification = CoreMoodModel.classifyAxes(
+            currentStress,
+            currentBB,
+            resolvedStress[0],
+            resolvedStress[1],
+            resolvedBB[0],
+            resolvedBB[1],
+            confStress,
+            confBB,
+            targetBucket,
+            -1,
+            targetBucket,
+            0,
+            dayNumber,
+            50.0f
+        );
+        var mood = classification[0] as Number;
+        Test.assertMessage(
+            mood == quadrant,
+            dayTag + ": mood " + mood.toString() +
+            " matches expected " + quadrant.toString()
+        );
+
+        var spreadStress = CoreMoodModel.spreadFor(resolvedStress[1]);
+        var spreadBB = CoreMoodModel.spreadFor(resolvedBB[1]);
+        var snapshot = descriptionSnapshotAxes(
+            currentStress,
+            resolvedStress[0],
+            spreadStress,
+            currentBB,
+            resolvedBB[0],
+            spreadBB,
+            confStress,
+            confBB,
+            targetBucket,
+            dayNumber,
+            0
+        );
+
+        CoreMoodDescription.clear();
+        CoreMoodDescription.refresh(mood, false, false, snapshot);
+        var text = CoreMoodDescription.activeText;
+        var shortText = CoreMoodDescription.activeShort;
+        var activeMode = CoreMoodDescription.activeMode;
+        var lines = CoreMoodDescription.detailLines();
+
+        Test.assertMessage(
+            text.length() > 0 and shortText.length() > 0,
+            dayTag + ": caption exists"
+        );
+        Test.assertMessage(
+            text.find("{") == null and shortText.find("{") == null,
+            dayTag + ": caption has no unresolved placeholder"
+        );
+
+        if (completedDays == 0) {
+            // Day 1: nothing is learned yet, so the widget must show the
+            // learning state and never invent a comparison percentage.
+            Test.assertEqual(activeMode, CoreMoodDescription.MODE_LEARNING);
+            Test.assertEqual(lines.size(), 2);
+            Test.assertEqual(lines[0], "Still learning your baseline.");
+            Test.assertEqual(lines[1], "Keep opening the widget over a few days.");
+            Test.assertMessage(
+                text.find("%") == null and shortText.find("%") == null,
+                dayTag + ": learning captions contain no percentage"
+            );
+            Test.assertMessage(
+                text.find("Still learning") != null,
+                dayTag + ": learning caption explains the state"
+            );
+        } else {
+            Test.assertEqual(activeMode, CoreMoodDescription.MODE_METRIC);
+            Test.assertEqual(lines.size(), 3);
+
+            var expectedStressRow = _simMetricRow(
+                "Stress", currentStress, resolvedStress[0], confStress
+            );
+            var expectedBBRow = _simMetricRow(
+                "Battery", currentBB, resolvedBB[0], confBB
+            );
+            Test.assertEqual(lines[0], expectedStressRow);
+            Test.assertEqual(lines[1], expectedBBRow);
+
+            var averageConf = (confStress + confBB) * 0.5f;
+            var expectedLearnedLine =
+                CoreMoodDescription.timeOfDayForBucket(targetBucket) + " · " +
+                _simRound(averageConf * 100.0f).toString() + "% learned";
+            Test.assertEqual(lines[2], expectedLearnedLine);
+
+            var stressToken = "";
+            if (hasStress and confStress > 0.0f) {
+                stressToken = _simPercentValueToken(
+                    currentStress - resolvedStress[0], resolvedStress[0]
+                );
+            }
+            var bbToken = "";
+            if (hasBB and confBB > 0.0f) {
+                bbToken = _simPercentValueToken(
+                    currentBB - resolvedBB[0], resolvedBB[0]
+                );
+            }
+
+            Test.assertMessage(
+                _simValidateCaption(text, stressToken, bbToken, true),
+                dayTag + ": full caption percentages match live/detail values: " + text
+            );
+            Test.assertMessage(
+                _simValidateCaption(
+                    shortText,
+                    stressToken,
+                    bbToken,
+                    shortText.find("%") != null
+                ),
+                dayTag + ": short caption percentages match live/detail values: " + shortText
+            );
+
+            if (!hasBB) {
+                Test.assertMessage(
+                    lines[1].find("no baseline yet") != null,
+                    dayTag + ": unlearned battery is marked as no baseline"
+                );
+            }
+            if (!hasStress) {
+                Test.assertMessage(
+                    lines[0].find("no baseline yet") != null,
+                    dayTag + ": unlearned stress is marked as no baseline"
+                );
+            }
+        }
+
+        // Redrawing the same evaluation must produce identical user-facing text.
+        CoreMoodDescription.refresh(mood, false, false, snapshot);
+        Test.assertEqual(CoreMoodDescription.activeText, text);
+        Test.assertEqual(CoreMoodDescription.activeShort, shortText);
+        Test.assertEqual(CoreMoodDescription.activeMode, activeMode);
+        var repeatLines = CoreMoodDescription.detailLines();
+        Test.assertEqual(repeatLines.size(), lines.size());
+        for (var lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            Test.assertEqual(repeatLines[lineIndex], lines[lineIndex]);
+        }
+
+        // Print a visible learning trace for the first scenario so the ongoing
+        // evaluation can be inspected in the verification output.
+        if (sim == 0 and
+            (dayNumber <= 5 or dayNumber == 10 or dayNumber == 20 or
+             dayNumber == 30 or dayNumber == 45 or dayNumber == 60 or
+             dayNumber == 61)) {
+            System.println(
+                "sim0 day " + dayNumber.toString() +
+                " learned " + _simRound(((confStress + confBB) * 0.5f) * 100.0f).toString() +
+                "% mood " + mood.toString() +
+                " mode " + activeMode.toString() +
+                " caption: " + shortText
+            );
+        }
+
+        if (dayNumber > SIM_HISTORY_DAYS) {
+            break;
+        }
+
+        // Feed the completed day's full synthetic history for future baselines.
+        var nextDayKey = dayNumber + 1;
+        var targetDayStress = 0.0f;
+        var targetDayBB = 0.0f;
         for (var bucket = 0; bucket < CoreMoodModel.BUCKETS; bucket++) {
             if (bucket != targetBucket and !_simBetweenMealsBucket(bucket)) {
                 continue;
@@ -198,10 +552,11 @@ function _simRun(sim as Number, mode as Number) as Void {
                 _simFeedDayPair(
                     accSumStress, accNStress, accDayStress,
                     meanStress, varStress, nStress,
-                    bucket, dayKey, dayMeanStress, todayKey, targetBucket
+                    bucket, dayNumber, dayMeanStress,
+                    nextDayKey, targetBucket
                 );
                 if (bucket == targetBucket) {
-                    targetStressDays.add(dayMeanStress);
+                    targetDayStress = dayMeanStress;
                 }
             }
 
@@ -211,235 +566,39 @@ function _simRun(sim as Number, mode as Number) as Void {
                 _simFeedDayPair(
                     accSumBB, accNBB, accDayBB,
                     meanBB, varBB, nBB,
-                    bucket, dayKey, dayMeanBB, todayKey, targetBucket
+                    bucket, dayNumber, dayMeanBB,
+                    nextDayKey, targetBucket
                 );
                 if (bucket == targetBucket) {
-                    targetBBDays.add(dayMeanBB);
+                    targetDayBB = dayMeanBB;
                 }
             }
         }
-    }
 
-    var expectedStress = 0.0f;
-    if (hasStress) {
-        expectedStress = _simExpectedMean(targetStressDays);
-    }
-    var expectedBB = 0.0f;
-    if (hasBB) {
-        expectedBB = _simExpectedMean(targetBBDays);
-    }
-
-    // Choose a strong, unambiguous deviation for the requested quadrant.
-    var quadrant = sim % 4;
-    var stressHigh = quadrant == 2 or quadrant == 3;
-    var bbHigh = quadrant == 1 or quadrant == 3;
-
-    var currentStress = 0.0f;
-    if (hasStress) {
-        var deltaStress = _simMaxFloat(20.0f, expectedStress * 0.45f);
-        currentStress = _simClamp(
-            stressHigh ? expectedStress + deltaStress : expectedStress - deltaStress
-        );
-    } else {
-        currentStress = stressHigh ? 80.0f : 20.0f;
-    }
-
-    var currentBB = 0.0f;
-    if (hasBB) {
-        var deltaBB = _simMaxFloat(20.0f, expectedBB * 0.45f);
-        currentBB = _simClamp(
-            bbHigh ? expectedBB + deltaBB : expectedBB - deltaBB
-        );
-    } else {
-        currentBB = bbHigh ? 82.0f : 18.0f;
-    }
-
-    // Feed the current day's live bucket sample. The current bucket is skipped
-    // from the baseline, but its arrival must still fold the previous day.
-    if (hasStress) {
-        var flushedStress = CoreMoodBaseline._foldSample(
-            accSumStress, accNStress, accDayStress,
-            meanStress, varStress, nStress,
-            targetBucket, evalDayKey, currentStress, todayKey, targetBucket
-        );
-        Test.assertMessage(
-            flushedStress,
-            tag + ": current stress sample folds the previous day"
-        );
-    }
-    if (hasBB) {
-        var flushedBB = CoreMoodBaseline._foldSample(
-            accSumBB, accNBB, accDayBB,
-            meanBB, varBB, nBB,
-            targetBucket, evalDayKey, currentBB, todayKey, targetBucket
-        );
-        Test.assertMessage(
-            flushedBB,
-            tag + ": current battery sample folds the previous day"
-        );
-    }
-
-    var resolvedStress = CoreMoodModel.resolveMetric(
-        targetBucket, meanStress, varStress, nStress,
-        CoreMoodBaseline.NEAREST_BUCKET_DISTANCE
-    );
-    var resolvedBB = CoreMoodModel.resolveMetric(
-        targetBucket, meanBB, varBB, nBB,
-        CoreMoodBaseline.NEAREST_BUCKET_DISTANCE
-    );
-    var confStress = resolvedStress[2];
-    var confBB = resolvedBB[2];
-
-    if (hasStress) {
-        assertClose(
-            resolvedStress[0], expectedStress, 0.05f,
-            tag + ": stress baseline matches 2 months of history"
-        );
-        assertClose(confStress, 1.0f, 0.001f, tag + ": stress fully learned");
-        Test.assertEqual(nStress[targetBucket], CoreMoodModel.N_FULL);
-    } else {
-        assertClose(confStress, 0.0f, 0.001f, tag + ": stress unlearned");
-        assertClose(resolvedStress[0], 0.0f, 0.001f, tag + ": no stress mean");
-        Test.assertEqual(nStress[targetBucket], 0);
-    }
-
-    if (hasBB) {
-        assertClose(
-            resolvedBB[0], expectedBB, 0.05f,
-            tag + ": battery baseline matches 2 months of history"
-        );
-        assertClose(confBB, 1.0f, 0.001f, tag + ": battery fully learned");
-        Test.assertEqual(nBB[targetBucket], CoreMoodModel.N_FULL);
-    } else {
-        assertClose(confBB, 0.0f, 0.001f, tag + ": battery unlearned");
-        assertClose(resolvedBB[0], 0.0f, 0.001f, tag + ": no battery mean");
-        Test.assertEqual(nBB[targetBucket], 0);
-    }
-
-    var classification = CoreMoodModel.classifyAxes(
-        currentStress,
-        currentBB,
-        resolvedStress[0],
-        resolvedStress[1],
-        resolvedBB[0],
-        resolvedBB[1],
-        confStress,
-        confBB,
-        targetBucket,
-        -1,
-        targetBucket,
-        0,
-        evalDayKey,
-        50.0f
-    );
-    var mood = classification[0] as Number;
-    Test.assertMessage(
-        mood == quadrant,
-        tag + ": mood " + mood.toString() + " matches expected " +
-        quadrant.toString()
-    );
-
-    var spreadStress = CoreMoodModel.spreadFor(resolvedStress[1]);
-    var spreadBB = CoreMoodModel.spreadFor(resolvedBB[1]);
-    var snapshot = descriptionSnapshotAxes(
-        currentStress,
-        resolvedStress[0],
-        spreadStress,
-        currentBB,
-        resolvedBB[0],
-        spreadBB,
-        confStress,
-        confBB,
-        targetBucket,
-        evalDayKey,
-        0
-    );
-
-    CoreMoodDescription.clear();
-    CoreMoodDescription.refresh(mood, false, false, snapshot);
-    var text = CoreMoodDescription.activeText;
-    var shortText = CoreMoodDescription.activeShort;
-    var lines = CoreMoodDescription.detailLines();
-
-    Test.assertMessage(
-        text.length() > 0 and shortText.length() > 0,
-        tag + ": caption exists"
-    );
-    Test.assertMessage(
-        text.find("{") == null and shortText.find("{") == null,
-        tag + ": caption has no unresolved placeholder"
-    );
-    Test.assertEqual(lines.size(), 3);
-
-    var expectedStressRow = _simMetricRow(
-        "Stress", currentStress, resolvedStress[0], confStress
-    );
-    var expectedBBRow = _simMetricRow(
-        "Battery", currentBB, resolvedBB[0], confBB
-    );
-    Test.assertEqual(lines[0], expectedStressRow);
-    Test.assertEqual(lines[1], expectedBBRow);
-
-    var expectedLearned = _simRound(
-        ((confStress + confBB) * 0.5f) * 100.0f
-    );
-    Test.assertMessage(
-        lines[2].find(expectedLearned.toString() + "% learned") != null,
-        tag + ": learned confidence is " + expectedLearned.toString() +
-        "% in '" + lines[2] + "'"
-    );
-
-    var stressToken = _simPercentValueToken(
-        currentStress - resolvedStress[0], resolvedStress[0]
-    );
-    var bbToken = _simPercentValueToken(
-        currentBB - resolvedBB[0], resolvedBB[0]
-    );
-    var captionHasMetric = false;
-    if (hasStress and text.find(stressToken) != null) {
-        captionHasMetric = true;
-    }
-    if (hasBB and text.find(bbToken) != null) {
-        captionHasMetric = true;
-    }
-    Test.assertMessage(
-        captionHasMetric,
-        tag + ": caption '" + text + "' matches detail percentages '" +
-        expectedStressRow + "' / '" + expectedBBRow + "'"
-    );
-
-    // Some approved short forms omit the number entirely (e.g. "Enjoy the lull!").
-    // When a short caption does include a percentage it must match the detail.
-    if (shortText.find("%") != null) {
-        var shortHasMetric = false;
-        if (hasStress and shortText.find(stressToken) != null) {
-            shortHasMetric = true;
+        if (hasStress) {
+            if (dayNumber == 1) {
+                expectedStress = targetDayStress;
+            } else {
+                expectedStress = expectedStress +
+                    CoreMoodModel.ALPHA * (targetDayStress - expectedStress);
+            }
         }
-        if (hasBB and shortText.find(bbToken) != null) {
-            shortHasMetric = true;
+        if (hasBB) {
+            if (dayNumber == 1) {
+                expectedBB = targetDayBB;
+            } else {
+                expectedBB = expectedBB +
+                    CoreMoodModel.ALPHA * (targetDayBB - expectedBB);
+            }
         }
-        Test.assertMessage(
-            shortHasMetric,
-            tag + ": short caption '" + shortText + "' matches detail percentages"
-        );
-    }
-
-    if (!hasBB) {
-        Test.assertMessage(
-            lines[1].find("no baseline yet") != null,
-            tag + ": unlearned battery is marked as no baseline"
-        );
-    }
-    if (!hasStress) {
-        Test.assertMessage(
-            lines[0].find("no baseline yet") != null,
-            tag + ": unlearned stress is marked as no baseline"
-        );
     }
 }
 
 (:test)
 function testHundredTwoMonthSimulations(logger as Test.Logger) as Boolean {
+    System.println(
+        "Running 100 two-month simulations: 61 daily evaluations each (6100 evaluations)"
+    );
     for (var sim = 0; sim < 100; sim++) {
         var mode = 0;
         if (sim >= 80 and sim < 90) {
@@ -449,5 +608,6 @@ function testHundredTwoMonthSimulations(logger as Test.Logger) as Boolean {
         }
         _simRun(sim, mode);
     }
+    System.println("Two-month simulation verification passed: 100 runs, 6100 evaluations");
     return true;
 }
