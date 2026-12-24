@@ -452,6 +452,14 @@ module CoreMoodBaseline {
         currentBucket as Number
     ) as Boolean {
         if (dayKey == todayKey and bucket == currentBucket) {
+            // The live bucket is never compared against itself, but the previous
+            // day's completed mean for this bucket still belongs in the baseline
+            // before today's value is skipped.
+            if (accDay[bucket] != dayKey and accN[bucket] > 0) {
+                _flushBucket(accSum, accN, mean, variance, n, bucket);
+                accDay[bucket] = dayKey;
+                return true;
+            }
             return false;
         }
 

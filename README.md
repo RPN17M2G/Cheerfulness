@@ -94,6 +94,7 @@ source/
 test/
     MoodModelTest.mc                - Unit tests for the pure mood math
     MoodDescriptionTest.mc          - Caption selection, rounding, truthfulness, special states
+    MoodSimulationTest.mc           - 100 deterministic multi-day end-to-end simulations
 scripts/
     build_descriptions.py           - Validate approved copy + generate MoodDescriptions.mc
     build_review_sheet.py           - Render content/mood_descriptions_review.md from JSON
@@ -139,6 +140,17 @@ monkeyc -d fr255m_sim -f monkey.jungle -o bin/Cheerfulness.prg -y /path/to/devel
 ```
 
 Or build from VS Code with the Connect IQ extension.
+
+### Verification
+
+Build the test variant and run it in the Connect IQ simulator (with the simulator open):
+
+```bash
+monkeyc -d fr255m -f monkey.jungle -o bin/test.prg -y /path/to/developer_key.der -t
+monkeydo bin/test.prg fr255m /t
+```
+
+The verification stage compiles and runs every `(:test)` function, including the 100 deterministic multi-day simulations in `test/MoodSimulationTest.mc`. Each simulation feeds 5 days of synthetic stress and body battery history through the production baseline folding path, evaluates day 6 for a target mood quadrant, and checks baseline accuracy, per-axis confidence, classification, and caption/detail percentage consistency. Passing verification requires all tests to report `PASSED`.
 
 ### Supported Devices
 
