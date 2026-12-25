@@ -28,6 +28,8 @@ module CoreBiometrics {
     const SNAP_MODE = 9;
     const SNAP_CONFIDENCE_STRESS = 10;
     const SNAP_CONFIDENCE_BB = 11;
+    const SNAP_HAS_STRESS = 12;
+    const SNAP_HAS_BB = 13;
 
     var _wasChaotic as Boolean = false;
     var _lastResult as Number = -1;
@@ -116,14 +118,19 @@ module CoreBiometrics {
         var target = CoreMood.RESTING;
 
         if (moodMode() == MODE_ABSOLUTE) {
-            var stress = _latestStress();
-            var bodyBattery = _latestBodyBattery();
+            var stressReading = _latestStress();
+            var bbReading = _latestBodyBattery();
+            var hasStress = stressReading >= 0.0f;
+            var hasBB = bbReading >= 0.0f;
+            var stress = hasStress ? stressReading : stressThreshold().toFloat();
+            var bodyBattery = hasBB ? bbReading : BODY_BATTERY_THRESHOLD.toFloat();
             _lastSnapshot = _makeSnapshot(
-                stress, 0.0f, 0.0f, bodyBattery.toFloat(), 0.0f, 0.0f,
-                0.0f, 0.0f, bucket, dayKey, MODE_ABSOLUTE
+                stress, 0.0f, 0.0f, bodyBattery, 0.0f, 0.0f,
+                0.0f, 0.0f, bucket, dayKey, MODE_ABSOLUTE,
+                hasStress, hasBB
             );
             target = _classifyMood(
-                stress > stressThreshold().toFloat(), bodyBattery
+                stress > stressThreshold().toFloat(), bodyBattery.toNumber()
             );
         } else {
             target = _determineTimeAwareMood(nowSec, clock, bucket, dayKey);
@@ -182,7 +189,8 @@ module CoreBiometrics {
         _lastSnapshot = _makeSnapshot(
             currentStress, base[0], CoreMoodModel.spreadFor(base[1]),
             currentBodyBattery, base[2], CoreMoodModel.spreadFor(base[3]),
-            stressConfidence, bbConfidence, bucket, dayKey, MODE_TIME
+            stressConfidence, bbConfidence, bucket, dayKey, MODE_TIME,
+            stress != null, bodyBattery != null
         );
 
         var last = CoreMoodBaseline.lastEvaluation();
@@ -216,7 +224,7 @@ module CoreBiometrics {
         if (latest != null) {
             return latest as Float;
         }
-        return stressThreshold().toFloat();
+        return -1.0f;
     }
 
     function _isStressHigh() as Boolean {
@@ -234,7 +242,9 @@ module CoreBiometrics {
         bbConfidence as Float,
         bucket as Number,
         dayKey as Number,
-        mode as Number
+        mode as Number,
+        hasStress as Boolean,
+        hasBB as Boolean
     ) as Array<Numeric> {
         var result = [] as Array<Numeric>;
         result.add(stress);
@@ -250,15 +260,17 @@ module CoreBiometrics {
         result.add(mode);
         result.add(stressConfidence);
         result.add(bbConfidence);
+        result.add(hasStress ? 1.0f : 0.0f);
+        result.add(hasBB ? 1.0f : 0.0f);
         return result;
     }
 
-    function _latestBodyBattery() as Number {
+    function _latestBodyBattery() as Float {
         var latest = CoreMoodBaseline.currentBodyBattery();
         if (latest != null) {
-            return (latest as Float).toNumber();
+            return latest as Float;
         }
-        return BODY_BATTERY_THRESHOLD;
+        return -1.0f;
     }
 
     // Encodes the mood classification as a 2-bit integer where the bits represent

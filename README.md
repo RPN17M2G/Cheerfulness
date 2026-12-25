@@ -24,14 +24,16 @@ Built in the Open. Completely free to use, no ads, and 100% open source.
 
 Each time you open the widget, Cheerfulness reads your recent stress and body battery data and compares it to your own recent history for the same half-hour of the day:
 
-| Mood | Stress vs. your baseline | Body Battery vs. your baseline | Content |
-|------|--------------------------|-------------------------------|---------|
-| **Wired** | Higher | Higher | Tactical, sharp, execution-focused |
-| **Prime** | Lower | Higher | Expansive, visionary, proactive |
-| **Burnout** | Higher | Lower | Grounding, resilient, compassionate |
-| **Resting** | Lower | Lower | Restorative, calm, validating |
+The quadrants use "elevated", not just above-or-below: stress counts as elevated only when it is more than half a standard deviation above your usual level for that half-hour. Energy counts as high when it clears your time-of-day energy threshold. That means a moderate rise in stress can still land in Prime or Resting, and a body battery slightly below your usual can still count as high in the morning.
 
-The energy axis also carries a gentle time-of-day prior: being above your baseline is easier to reach in the morning and harder late in the evening. That preserves the natural rhythm - most mornings lean Wired/Prime, most evenings lean Resting/Burnout - while still letting a genuinely bad morning register as Burnout.
+| Mood | Stress | Body Battery | Content |
+|------|--------|--------------|---------|
+| **Wired** | Elevated | High for this time of day | Tactical, sharp, execution-focused |
+| **Prime** | Not elevated | High for this time of day | Expansive, visionary, proactive |
+| **Burnout** | Elevated | Not high for this time of day | Grounding, resilient, compassionate |
+| **Resting** | Not elevated | Not high for this time of day | Restorative, calm, validating |
+
+The energy axis also carries a gentle time-of-day prior: being above the threshold is easier to reach in the morning and harder late in the evening. That preserves the natural rhythm - most mornings lean Wired/Prime, most evenings lean Resting/Burnout - while still letting a genuinely bad morning register as Burnout.
 
 On first open, the widget backfills up to 7 days of recorded stress and body battery history (bounded, streamed, oldest-first across resumable opens). Each later open folds the newest samples into a per-half-hour exponentially weighted mean and variance. Each metric keeps its own baseline and confidence, so stress and body battery never share counts or compare against each other's data. It never compares a reading against itself: the current day and current half-hour are excluded from the baseline. A 5-minute evaluation cache and a 60-second scan gap keep sensor reads minimal.
 
@@ -45,7 +47,7 @@ The full sentence is always available from **Options → Why This Mood?**, toget
 
 Prefer the original, text-free main screen? **Options → Main Screen Text → Detail only** keeps the sentence exclusively in "Why This Mood?"; **Show caption** (the default) puts the short form back on the photo. Very small displays hide the plate automatically when it would collide with the mood label, and the sentence stays in the detail view.
 
-Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 and clamped to 5–95.
+Captions are truthful by construction: a sentence is only used when its direction matches the actual delta from your baseline, small deviations fall back to neutral copy, and percentages are rounded to the nearest 5 and clamped to 5–95. When a noticeable movement has no approved sentence in that mood (for example, stress rising while the quadrant is Prime), the widget shows a neutral fallback line instead of contradictory calm/ready copy. If a sensor has no recent sample, the detail view says "no current reading" instead of substituting a baseline or threshold value.
 
 ### Modes
 

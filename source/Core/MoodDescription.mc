@@ -14,6 +14,10 @@ module CoreMoodDescription {
     const MODE_CHAOS = 3;
     const MODE_FORCED = 4;
     const MODE_ABSOLUTE = 5;
+    // A learned metric moved noticeably, but no approved sentence exists for
+    // that direction in this mood. We show a neutral fallback rather than
+    // mood copy that would contradict the numbers.
+    const MODE_GENERIC = 6;
 
     const MODE_TIME = 0;
     const MODE_ABSOLUTE_SETTING = 1;
@@ -30,6 +34,10 @@ module CoreMoodDescription {
     const SNAP_MODE = 9;
     const SNAP_CONFIDENCE_STRESS = 10;
     const SNAP_CONFIDENCE_BB = 11;
+    // 1 = a live reading exists, 0 = no recent sensor sample. Older snapshots
+    // without these slots are treated as having readings.
+    const SNAP_HAS_STRESS = 12;
+    const SNAP_HAS_BB = 13;
 
     const CHAOS_TEXT = "Chaos roll — a random perspective, not your calculated mood.";
     const CHAOS_SHORT = "Chaos roll — not your calculated mood!";
@@ -71,7 +79,17 @@ module CoreMoodDescription {
         }
 
         if (mode == MODE_ABSOLUTE_SETTING) {
-            _setNeutral(mood, MODE_ABSOLUTE, bucket, dayKey);
+            // Absolute mode still needs live readings for its neutral caption
+            // to be trustworthy. If either sensor has no recent sample, fall
+            // back to a generic line instead of claiming a calm/ready state.
+            if (_hasStressReading(snapshot) and _hasBBReading(snapshot)) {
+                _setNeutral(mood, MODE_ABSOLUTE, bucket, dayKey);
+            } else {
+                _set(
+                    FALLBACK_TEXT, FALLBACK_SHORT, MODE_ABSOLUTE,
+                    mood, bucket, dayKey
+                );
+            }
             return;
         }
 
@@ -229,17 +247,21 @@ module CoreMoodDescription {
         } else if (activeMode == MODE_ABSOLUTE) {
             lines.add("Absolute mode — no personal baseline.");
             lines.add(
-                "Stress " + _roundValue(_floatAt(snapshot, SNAP_STRESS, 0.0f)).toString() +
-                " · Battery " + _roundValue(_floatAt(snapshot, SNAP_BB, 0.0f)).toString()
+                "Stress " +
+                _valueOrDash(snapshot, SNAP_STRESS, _hasStressReading(snapshot)) +
+                " · Battery " +
+                _valueOrDash(snapshot, SNAP_BB, _hasBBReading(snapshot))
             );
         } else {
             lines.add(_metricLine(
                 "Stress", snapshot,
-                SNAP_STRESS, SNAP_MEAN_STRESS, _stressConfidence(snapshot)
+                SNAP_STRESS, SNAP_MEAN_STRESS, _stressConfidence(snapshot),
+                _hasStressReading(snapshot)
             ));
             lines.add(_metricLine(
                 "Battery", snapshot,
-                SNAP_BB, SNAP_MEAN_BB, _bbConfidence(snapshot)
+                SNAP_BB, SNAP_MEAN_BB, _bbConfidence(snapshot),
+                _hasBBReading(snapshot)
             ));
             lines.add(
                 _timeOfDay + " · " +
@@ -272,23 +294,32 @@ module CoreMoodDescription {
 
         var stressDelta = stress - meanStress;
         var bbDelta = bodyBattery - meanBB;
-        // An axis only makes a claim when it has its own learned baseline.
-        var stressRaw = stressConf > 0.0f
+        var stressKnown = _hasStressReading(snapshot);
+        var bbKnown = _hasBBReading(snapshot);
+        // An axis only makes a claim when it has its own learned baseline and
+        // a live reading. A missing sensor sample is never treated as a
+        // baseline match.
+        var stressRaw = stressConf > 0.0f and stressKnown
             ? _rawPct(stressDelta, meanStress)
             : 0.0f;
-        var bbRaw = bbConf > 0.0f
+        var bbRaw = bbConf > 0.0f and bbKnown
             ? _rawPct(bbDelta, meanBB)
             : 0.0f;
 
-        // Too close to the baseline to claim a direction. Neutral copy wins.
+        // Too close to the baseline to claim a direction. Neutral copy wins
+        // only when both live readings exist; otherwise a calm/ready claim
+        // could be made about a metric we cannot see.
         if (stressRaw < 5.0f and bbRaw < 5.0f) {
+            if (!stressKnown or !bbKnown) {
+                return _setGeneric(mood, bucket, dayKey);
+            }
             return false;
         }
 
-        var stressPct = stressConf > 0.0f
+        var stressPct = stressConf > 0.0f and stressKnown
             ? roundedPct(stressDelta, meanStress)
             : 0;
-        var bbPct = bbConf > 0.0f
+        var bbPct = bbConf > 0.0f and bbKnown
             ? roundedPct(bbDelta, meanBB)
             : 0;
         var stressDirection = stressDelta >= 0.0f
@@ -339,12 +370,46 @@ module CoreMoodDescription {
             bucket, dayKey
         );
         if (index < 0) {
-            return false;
+            // The dominant axis moved in a direction this mood has no approved
+            // sentence for. Prefer the other axis if it also moved noticeably
+            // and has matching copy; otherwise use the truthful generic line
+            // instead of neutral copy that would contradict the numbers.
+            var altEmphasis = emphasis == CoreMoodDescriptions.EMPHASIS_STRESS
+                ? CoreMoodDescriptions.EMPHASIS_ENERGY
+                : CoreMoodDescriptions.EMPHASIS_STRESS;
+            var altRaw = altEmphasis == CoreMoodDescriptions.EMPHASIS_STRESS
+                ? stressRaw
+                : bbRaw;
+            var altDirection = altEmphasis == CoreMoodDescriptions.EMPHASIS_STRESS
+                ? stressDirection
+                : bbDirection;
+            if (altRaw >= 5.0f) {
+                index = selectIndex(
+                    mood, altEmphasis, altDirection,
+                    CoreMoodDescriptions.DIRECTION_ANY,
+                    bucket, dayKey
+                );
+            }
+        }
+        if (index < 0) {
+            return _setGeneric(mood, bucket, dayKey);
         }
 
         _apply(
             mood, index, stressPct, bbPct, time,
             MODE_METRIC, bucket, dayKey
+        );
+        return true;
+    }
+
+    function _setGeneric(
+        mood as Number,
+        bucket as Number,
+        dayKey as Number
+    ) as Boolean {
+        _set(
+            FALLBACK_TEXT, FALLBACK_SHORT, MODE_GENERIC,
+            mood, bucket, dayKey
         );
         return true;
     }
@@ -461,8 +526,12 @@ module CoreMoodDescription {
         snapshot as Array<Numeric>,
         valueIndex as Number,
         meanIndex as Number,
-        confidence as Float
+        confidence as Float,
+        hasReading as Boolean
     ) as String {
+        if (!hasReading) {
+            return label + " — · no current reading";
+        }
         var value = _floatAt(snapshot, valueIndex, 0.0f);
         var rounded = _roundValue(value).toString();
         if (confidence <= 0.0f) {
@@ -486,6 +555,31 @@ module CoreMoodDescription {
     // ---------------------------------------------------------------------
     // Small helpers
     // ---------------------------------------------------------------------
+
+    function _hasStressReading(snapshot as Array<Numeric>) as Boolean {
+        if (snapshot.size() <= SNAP_HAS_STRESS) {
+            return true;
+        }
+        return _numAt(snapshot, SNAP_HAS_STRESS, 1) > 0;
+    }
+
+    function _hasBBReading(snapshot as Array<Numeric>) as Boolean {
+        if (snapshot.size() <= SNAP_HAS_BB) {
+            return true;
+        }
+        return _numAt(snapshot, SNAP_HAS_BB, 1) > 0;
+    }
+
+    function _valueOrDash(
+        snapshot as Array<Numeric>,
+        index as Number,
+        hasReading as Boolean
+    ) as String {
+        if (!hasReading) {
+            return "—";
+        }
+        return _roundValue(_floatAt(snapshot, index, 0.0f)).toString();
+    }
 
     function _stressConfidence(snapshot as Array<Numeric>) as Float {
         if (snapshot.size() > SNAP_CONFIDENCE_STRESS) {

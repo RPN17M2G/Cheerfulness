@@ -51,6 +51,32 @@ function descriptionSnapshotAxes(
     return result;
 }
 
+function descriptionSnapshotWithReadings(
+    stress as Float,
+    meanStress as Float,
+    spreadStress as Float,
+    bodyBattery as Float,
+    meanBB as Float,
+    spreadBB as Float,
+    stressConfidence as Float,
+    bbConfidence as Float,
+    bucket as Number,
+    dayKey as Number,
+    mode as Number,
+    hasStress as Boolean,
+    hasBB as Boolean
+) as Array<Numeric> {
+    var result = descriptionSnapshotAxes(
+        stress, meanStress, spreadStress,
+        bodyBattery, meanBB, spreadBB,
+        stressConfidence, bbConfidence,
+        bucket, dayKey, mode
+    );
+    result.add(hasStress ? 1.0f : 0.0f);
+    result.add(hasBB ? 1.0f : 0.0f);
+    return result;
+}
+
 function refreshDescriptionForTest(
     mood as Number,
     stress as Float,
@@ -395,6 +421,150 @@ function testUnlearnedAxisIsNotComparedToZero(logger as Test.Logger) as Boolean 
         lines[1].find("no baseline yet") != null,
         "unlearned battery row is marked as lacking a baseline: " + lines[1]
     );
+    return true;
+}
+
+(:test)
+function testDescriptionFallsBackToOtherAxisWhenDirectionUnsupported(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Resting with stress slightly above usual and battery below usual. The
+    // stress-up direction has no approved Resting copy, so the caption should
+    // use the supported battery-down sentence, not neutral "Restful" copy.
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            44.3f, 39.7f, 15.0f,
+            55.0f, 58.4f, 18.4f,
+            1.0f, 1.0f, 5, 0, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_METRIC);
+    Test.assertMessage(
+        CoreMoodDescription.activeShort.find("5%") != null and
+        CoreMoodDescription.activeShort.find("low") != null,
+        "caption uses the truthful battery drop: " + CoreMoodDescription.activeShort
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertMessage(
+        lines[0].find("+10%") != null,
+        "detail still reports the stress rise: " + lines[0]
+    );
+    Test.assertMessage(
+        lines[1].find("-5%") != null,
+        "detail battery percentage matches the caption: " + lines[1]
+    );
+    return true;
+}
+
+(:test)
+function testDescriptionUsesGenericFallbackInsteadOfContradictoryNeutral(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Prime: stress +10%, battery -6%, both without approved Prime copy.
+    // Previously this fell back to neutral "Balanced/Steady/Calm" copy.
+    CoreMoodDescription.refresh(
+        1, false, false,
+        descriptionSnapshotWithReadings(
+            55.0f, 50.0f, 20.0f,
+            47.0f, 50.0f, 20.0f,
+            1.0f, 1.0f, 16, 0, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_GENERIC);
+    Test.assertEqual(CoreMoodDescription.activeText, CoreMoodDescription.FALLBACK_TEXT);
+    Test.assertEqual(CoreMoodDescription.activeShort, CoreMoodDescription.FALLBACK_SHORT);
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines.size(), 3);
+    Test.assertMessage(lines[0].find("+10%") != null, "stress rise is still explained: " + lines[0]);
+    Test.assertMessage(lines[1].find("-5%") != null, "battery drop is still explained: " + lines[1]);
+    return true;
+}
+
+(:test)
+function testMissingCurrentReadingIsNotShownAsBaselineMatch(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // No live stress sample, battery near usual: must not claim calm copy or
+    // invent "Stress 50 / usual 50: near usual".
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            50.0f, 50.0f, 10.0f,
+            50.0f, 50.0f, 10.0f,
+            1.0f, 1.0f, 20, 0, 0, false, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_GENERIC);
+    Test.assertEqual(CoreMoodDescription.activeShort, CoreMoodDescription.FALLBACK_SHORT);
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[0], "Stress — · no current reading");
+    Test.assertMessage(
+        lines[1].find("near usual") != null,
+        "available battery reading still renders normally: " + lines[1]
+    );
+    return true;
+}
+
+(:test)
+function testMissingAxisStillAllowsAvailableMetricCaption(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            50.0f, 50.0f, 10.0f,
+            40.0f, 50.0f, 10.0f,
+            1.0f, 1.0f, 20, 0, 0, false, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_METRIC);
+    Test.assertMessage(
+        CoreMoodDescription.activeShort.find("20%") != null,
+        "caption uses the axis that has a live reading: " + CoreMoodDescription.activeShort
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[0], "Stress — · no current reading");
+    Test.assertMessage(lines[1].find("-20%") != null, "battery row matches caption: " + lines[1]);
+    return true;
+}
+
+(:test)
+function testAbsoluteModeWithMissingReadingUsesGenericCaption(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        1, false, false,
+        descriptionSnapshotWithReadings(
+            50.0f, 0.0f, 0.0f,
+            50.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 20, 0, 1, false, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_ABSOLUTE);
+    Test.assertEqual(CoreMoodDescription.activeShort, CoreMoodDescription.FALLBACK_SHORT);
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines.size(), 2);
+    Test.assertEqual(lines[0], "Absolute mode — no personal baseline.");
+    Test.assertEqual(lines[1], "Stress — · Battery 50");
+
+    // With both live readings present, absolute mode keeps its neutral copy
+    // and shows both numbers.
+    CoreMoodDescription.refresh(
+        1, false, false,
+        descriptionSnapshotWithReadings(
+            50.0f, 0.0f, 0.0f,
+            50.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 20, 0, 1, true, true
+        )
+    );
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_ABSOLUTE);
+    Test.assertMessage(
+        CoreMoodDescription.activeShort != CoreMoodDescription.FALLBACK_SHORT,
+        "absolute mode with readings uses mood copy"
+    );
+    var fullLines = CoreMoodDescription.detailLines();
+    Test.assertEqual(fullLines[1], "Stress 50 · Battery 50");
     return true;
 }
 
