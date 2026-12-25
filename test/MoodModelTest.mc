@@ -180,10 +180,11 @@ function testAbsoluteFallbackMatchesLegacy(logger as Test.Logger) as Boolean {
 
 (:test)
 function testHysteresisKeepsMood(logger as Test.Logger) as Boolean {
-    // 9pm: zBB is 0.40, just barely above the +0.399 threshold. The previous
-    // target was Resting (low energy), so the deadband keeps it low.
+    // 9pm with a high usual battery (85): 88.6 is +4.2% (under the 5% notable
+    // cutoff), while zBB is 0.402, just above the +0.399 threshold. The
+    // previous Resting target keeps it low through the deadband.
     var result = CoreMoodModel.classify(
-        40.0f, 34.0f, 40.0f, 100.0f, 30.0f, 100.0f,
+        40.0f, 88.6f, 40.0f, 100.0f, 85.0f, 80.0f,
         1.0f, 42, CoreMoodModel.MOOD_RESTING, 42, 0, 0, 50.0f
     );
     Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_RESTING);
@@ -193,7 +194,7 @@ function testHysteresisKeepsMood(logger as Test.Logger) as Boolean {
 (:test)
 function testHysteresisDisabledAcrossDays(logger as Test.Logger) as Boolean {
     var result = CoreMoodModel.classify(
-        40.0f, 34.0f, 40.0f, 100.0f, 30.0f, 100.0f,
+        40.0f, 88.6f, 40.0f, 100.0f, 85.0f, 80.0f,
         1.0f, 42, CoreMoodModel.MOOD_RESTING, 42, 1, 0, 50.0f
     );
     Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_PRIME);
@@ -203,7 +204,7 @@ function testHysteresisDisabledAcrossDays(logger as Test.Logger) as Boolean {
 (:test)
 function testHysteresisDisabledAcrossBuckets(logger as Test.Logger) as Boolean {
     var result = CoreMoodModel.classify(
-        40.0f, 34.0f, 40.0f, 100.0f, 30.0f, 100.0f,
+        40.0f, 88.6f, 40.0f, 100.0f, 85.0f, 80.0f,
         1.0f, 42, CoreMoodModel.MOOD_RESTING, 30, 0, 0, 50.0f
     );
     Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_PRIME);
@@ -300,21 +301,133 @@ function testResolveMetricKeepsAxesIndependent(logger as Test.Logger) as Boolean
     );
     assertClose(stressAt10[0], 40.0f, 0.001f, "stress mean at own bucket");
     assertClose(stressAt10[2], 1.0f, 0.001f, "stress confidence at own bucket");
+    assertClose(stressAt10[3], 1.0f, 0.001f, "stress ready at own bucket");
 
     var bbAt10 = CoreMoodModel.resolveMetric(
         10, meanBB, varBB, nBB, 3
     );
     assertClose(bbAt10[0], 70.0f, 0.001f, "battery borrows its own nearest bucket");
     assertClose(bbAt10[2], 0.4f, 0.001f, "borrowed bucket confidence is reduced");
+    assertClose(bbAt10[3], 1.0f, 0.001f, "borrowed battery is ready after 4 days");
 
     var stressAt12 = CoreMoodModel.resolveMetric(
         12, meanStress, varStress, nStress, 3
     );
     assertClose(stressAt12[0], 40.0f, 0.001f, "stress borrows its own nearest bucket");
     assertClose(stressAt12[2], 0.4f, 0.001f, "borrowed stress confidence is reduced");
+    assertClose(stressAt12[3], 1.0f, 0.001f, "borrowed stress is ready after 4 days");
 
     var empty = CoreMoodModel.resolveMetric(24, meanStress, varStress, zeroN, 3);
     assertClose(empty[2], 0.0f, 0.001f, "no data means zero confidence");
+    assertClose(empty[3], 0.0f, 0.001f, "no data means not ready");
+
+    // Three observed days reduces confidence to 75% and is still not ready.
+    nStress[10] = 3;
+    var partial = CoreMoodModel.resolveMetric(
+        10, meanStress, varStress, nStress, 3
+    );
+    assertClose(partial[2], 0.75f, 0.001f, "three days gives 75% confidence");
+    assertClose(partial[3], 0.0f, 0.001f, "three days is not ready yet");
+    return true;
+}
+
+(:test)
+function testRelativePctUsesBaselineFloor(logger as Test.Logger) as Boolean {
+    assertClose(CoreMoodModel.relativePct(10.0f, 50.0f), 20.0f, 0.001f, "normal");
+    assertClose(CoreMoodModel.relativePct(-5.0f, 50.0f), 10.0f, 0.001f, "negative delta");
+    assertClose(CoreMoodModel.relativePct(5.0f, 0.0f), 500.0f, 0.001f, "zero baseline floor");
+    return true;
+}
+
+(:test)
+function testNotableStressRiseElevatesEvenWithLowZ(logger as Test.Logger) as Boolean {
+    // +6.25% stress with a wide spread gives zStress 0.125 (below the 0.5 z
+    // threshold), but the visible detail would show +5%. The mood label must
+    // agree with that noticeable rise, so stress is elevated (Burnout here).
+    var result = CoreMoodModel.classifyAxes(
+        85.0f, 20.0f, 80.0f, 1600.0f, 30.0f, 100.0f,
+        1.0f, 1.0f, 42, -1, 42, 0, 0, 50.0f
+    );
+    assertClose(result[1] as Float, 0.125f, 0.001f, "wide-spread z stays small");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_BURNOUT);
+    return true;
+}
+
+(:test)
+function testNotableBatteryRiseIsHighEvenWithLowZ(logger as Test.Logger) as Boolean {
+    // +6.25% battery at night gives zBB 0.125, below the +0.399 night
+    // threshold. The noticeable rise still has to read as high (Prime).
+    var result = CoreMoodModel.classifyAxes(
+        40.0f, 85.0f, 40.0f, 100.0f, 80.0f, 1600.0f,
+        1.0f, 1.0f, 42, -1, 42, 0, 0, 50.0f
+    );
+    assertClose(result[2] as Float, 0.125f, 0.001f, "wide-spread battery z stays small");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_PRIME);
+    return true;
+}
+
+(:test)
+function testBatteryBelowUsualIsNeverHighInMorning(logger as Test.Logger) as Boolean {
+    // Morning prior makes zBB -0.2 clear the -0.394 threshold, but the
+    // reading is below the learned usual (83 < 85). Detail would show a
+    // negative change, so the label must not call energy high (Prime).
+    var result = CoreMoodModel.classifyAxes(
+        40.0f, 83.0f, 40.0f, 100.0f, 85.0f, 100.0f,
+        1.0f, 1.0f, 16, -1, 16, 0, 0, 50.0f
+    );
+    assertClose(result[2] as Float, -0.2f, 0.001f, "below-usual battery z is negative");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_RESTING);
+    return true;
+}
+
+(:test)
+function testPartialBaselineSignGuardBeatsBlendedAbsolute(logger as Test.Logger) as Boolean {
+    // Stress 70 is below its learned usual of 80, but with 25% confidence the
+    // blended absolute component gives zStress 0.75. A below-usual reading
+    // must still not be elevated, even while the baseline is still learning.
+    var result = CoreMoodModel.classifyAxes(
+        70.0f, 20.0f, 80.0f, 100.0f, 30.0f, 100.0f,
+        0.25f, 1.0f, 20, -1, 20, 0, 0, 50.0f
+    );
+    assertClose(result[1] as Float, 0.75f, 0.001f, "blended z would have been elevated");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_RESTING);
+    return true;
+}
+
+(:test)
+function testMissingReadingDoesNotLockLabelToPlaceholder(logger as Test.Logger) as Boolean {
+    // No live stress sample: the placeholder 50 against a mean of 35 is +43%,
+    // which would lock stress high if treated as a real reading. With stress
+    // absent and battery at its usual level, the label must be Resting.
+    var result = CoreMoodModel.classifyAxesWithPresence(
+        50.0f, 40.0f, 35.0f, 100.0f, 40.0f, 100.0f,
+        1.0f, 1.0f, 20, CoreMoodModel.MOOD_BURNOUT, 20, 0, 0, 50.0f,
+        false, true
+    );
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_RESTING);
+
+    // No live battery sample: the placeholder 50 against a mean of 30 is
+    // +67%, which must not lock the energy axis high while stress is low.
+    var bbMissing = CoreMoodModel.classifyAxesWithPresence(
+        30.0f, 50.0f, 40.0f, 100.0f, 30.0f, 100.0f,
+        1.0f, 1.0f, 20, CoreMoodModel.MOOD_PRIME, 20, 0, 0, 50.0f,
+        true, false
+    );
+    Test.assertEqual(bbMissing[0] as Number, CoreMoodModel.MOOD_RESTING);
+    return true;
+}
+
+(:test)
+function testPartialBaselineNotableRiseStillElevates(logger as Test.Logger) as Boolean {
+    // Stress +3 points on a 55 baseline is +5.45%: a noticeable rise. With
+    // 25% confidence and a wide spread the blended z is only 0.419, but the
+    // 5% rule still forces the elevated label (Burnout).
+    var result = CoreMoodModel.classifyAxes(
+        58.0f, 20.0f, 55.0f, 1600.0f, 30.0f, 100.0f,
+        0.25f, 1.0f, 20, -1, 20, 0, 0, 50.0f
+    );
+    assertClose(result[1] as Float, 0.41875f, 0.002f, "blended z stays below threshold");
+    Test.assertEqual(result[0] as Number, CoreMoodModel.MOOD_BURNOUT);
     return true;
 }
 

@@ -230,11 +230,13 @@ module CoreMoodBaseline {
     }
 
     // Returns [meanStress, varianceStress, meanBB, varianceBB,
-    //          confidenceStress, confidenceBB].
+    //          confidenceStress, confidenceBB, readyStress, readyBB].
     // Each metric resolves its own nearest populated bucket and confidence, so
     // a stress baseline is never paired with an empty or Body Battery-only
     // bucket (and vice versa). With no data at all for a metric its confidence
     // is 0 and the caller falls back to the absolute thresholds for that axis.
+    // Ready flags become 1 once the axis has four observed days and may use
+    // percentages in captions/detail; confidence still handles borrowed slots.
     function resolve(bucket as Number) as Array<Float> {
         _ensureLoaded();
 
@@ -245,7 +247,10 @@ module CoreMoodBaseline {
             bucket, _meanBB, _varBB, _nBB, NEAREST_BUCKET_DISTANCE
         );
 
-        return [stress[0], stress[1], bb[0], bb[1], stress[2], bb[2]];
+        return [
+            stress[0], stress[1], bb[0], bb[1],
+            stress[2], bb[2], stress[3], bb[3]
+        ];
     }
 
     // Returns [lastTargetMood, lastBucket, lastEvalDay].

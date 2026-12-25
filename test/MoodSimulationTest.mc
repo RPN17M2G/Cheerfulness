@@ -114,11 +114,16 @@ function _simMetricRow(
     label as String,
     current as Float,
     mean as Float,
-    confidence as Float
+    confidence as Float,
+    ready as Boolean
 ) as String {
     var currentText = _simRound(current).toString();
     if (confidence <= 0.0f) {
         return label + " " + currentText + " · no baseline yet";
+    }
+    if (!ready) {
+        return label + " " + currentText + " · learning " +
+            _simRound(confidence * 100.0f).toString() + "%";
     }
 
     var delta = current - mean;
@@ -431,13 +436,27 @@ function _simRun(sim as Number, mode as Number) as Void {
             dayTag + ": caption has no unresolved placeholder"
         );
 
-        if (completedDays == 0) {
-            // Day 1: nothing is learned yet, so the widget must show the
-            // learning state and never invent a comparison percentage.
+        var axesReady = completedDays >= CoreMoodModel.N_FULL;
+        var expectedStressRow = _simMetricRow(
+            "Stress", currentStress, resolvedStress[0], confStress, axesReady
+        );
+        var expectedBBRow = _simMetricRow(
+            "Battery", currentBB, resolvedBB[0], confBB, axesReady
+        );
+
+        if (!axesReady) {
+            // Days 1-4: no axis has a full four-day baseline yet, so the
+            // widget must show the learning state, per-axis progress, and
+            // never invent a comparison percentage.
             Test.assertEqual(activeMode, CoreMoodDescription.MODE_LEARNING);
-            Test.assertEqual(lines.size(), 2);
+            Test.assertEqual(
+                CoreMoodDescription.displayMoodLabel(mood), "Learning"
+            );
+            Test.assertEqual(lines.size(), 4);
             Test.assertEqual(lines[0], "Still learning your baseline.");
-            Test.assertEqual(lines[1], "Keep opening the widget over a few days.");
+            Test.assertEqual(lines[1], expectedStressRow);
+            Test.assertEqual(lines[2], expectedBBRow);
+            Test.assertEqual(lines[3], "Keep opening the widget over a few days.");
             Test.assertMessage(
                 text.find("%") == null and shortText.find("%") == null,
                 dayTag + ": learning captions contain no percentage"
@@ -446,33 +465,58 @@ function _simRun(sim as Number, mode as Number) as Void {
                 text.find("Still learning") != null,
                 dayTag + ": learning caption explains the state"
             );
+            if (completedDays == 0) {
+                Test.assertMessage(
+                    lines[1].find("no baseline yet") != null and
+                    lines[2].find("no baseline yet") != null,
+                    dayTag + ": day 1 has no baseline on either axis"
+                );
+            } else {
+                Test.assertMessage(
+                    expectedStressRow.find("learning ") != null or
+                    expectedStressRow.find("no baseline yet") != null,
+                    dayTag + ": partial stress axis shows its learning state"
+                );
+            }
         } else {
             Test.assertEqual(activeMode, CoreMoodDescription.MODE_METRIC);
+            Test.assertEqual(
+                CoreMoodDescription.displayMoodLabel(mood),
+                CoreMood.LABELS[mood]
+            );
             Test.assertEqual(lines.size(), 3);
-
-            var expectedStressRow = _simMetricRow(
-                "Stress", currentStress, resolvedStress[0], confStress
-            );
-            var expectedBBRow = _simMetricRow(
-                "Battery", currentBB, resolvedBB[0], confBB
-            );
             Test.assertEqual(lines[0], expectedStressRow);
             Test.assertEqual(lines[1], expectedBBRow);
 
-            var averageConf = (confStress + confBB) * 0.5f;
-            var expectedLearnedLine =
-                CoreMoodDescription.timeOfDayForBucket(targetBucket) + " · " +
-                _simRound(averageConf * 100.0f).toString() + "% learned";
-            Test.assertEqual(lines[2], expectedLearnedLine);
+            var stressReady = hasStress and resolvedStress[3] > 0.5f;
+            var bbReady = hasBB and resolvedBB[3] > 0.5f;
+            Test.assertMessage(
+                stressReady == hasStress,
+                dayTag + ": stress readiness matches observed days"
+            );
+            Test.assertMessage(
+                bbReady == hasBB,
+                dayTag + ": battery readiness matches observed days"
+            );
+
+            var readyCount = (stressReady ? 1 : 0) + (bbReady ? 1 : 0);
+            var expectedStatus = readyCount == 2
+                ? "both baselines ready"
+                : (stressReady ? "stress baseline ready" : "battery baseline ready");
+            Test.assertEqual(
+                lines[2],
+                CoreMoodDescription.timeOfDayForBucket(targetBucket) +
+                " · " + expectedStatus
+            );
 
             var stressToken = "";
-            if (hasStress and confStress > 0.0f) {
+            if (stressReady) {
                 stressToken = _simPercentValueToken(
                     currentStress - resolvedStress[0], resolvedStress[0]
                 );
             }
             var bbToken = "";
-            if (hasBB and confBB > 0.0f) {
+            if (bbReady) {
                 bbToken = _simPercentValueToken(
                     currentBB - resolvedBB[0], resolvedBB[0]
                 );
@@ -491,6 +535,40 @@ function _simRun(sim as Number, mode as Number) as Void {
                 ),
                 dayTag + ": short caption percentages match live/detail values: " + shortText
             );
+
+            // The label and the detail rows must never contradict each other:
+            // a ready axis moving >= 5% in a direction has to agree with the
+            // stress/energy half of the mood quadrant.
+            var moodStressHigh = mood == CoreMoodModel.MOOD_BURNOUT or
+                mood == CoreMoodModel.MOOD_WIRED;
+            var moodBBHigh = mood == CoreMoodModel.MOOD_PRIME or
+                mood == CoreMoodModel.MOOD_WIRED;
+            if (stressReady) {
+                if (lines[0].find(": +") != null) {
+                    Test.assertMessage(
+                        moodStressHigh,
+                        dayTag + ": stress rise contradicts low-stress label: " + lines[0]
+                    );
+                } else if (lines[0].find(": -") != null) {
+                    Test.assertMessage(
+                        !moodStressHigh,
+                        dayTag + ": stress drop contradicts high-stress label: " + lines[0]
+                    );
+                }
+            }
+            if (bbReady) {
+                if (lines[1].find(": +") != null) {
+                    Test.assertMessage(
+                        moodBBHigh,
+                        dayTag + ": battery rise contradicts low-energy label: " + lines[1]
+                    );
+                } else if (lines[1].find(": -") != null) {
+                    Test.assertMessage(
+                        !moodBBHigh,
+                        dayTag + ": battery drop contradicts high-energy label: " + lines[1]
+                    );
+                }
+            }
 
             if (!hasBB) {
                 Test.assertMessage(

@@ -90,3 +90,27 @@ module UiTextWrap {
         return lines;
     }
 }
+
+// Pure pagination helpers for scrollable text views. Kept separate from the
+// drawing code so the clamping rules can be unit tested without a Dc.
+module UiScroll {
+
+    // Number of lines that must be scrolled past to reach the final line.
+    function maxOffset(totalLines as Number, visibleLines as Number) as Number {
+        if (visibleLines <= 0) {
+            return totalLines > 0 ? totalLines : 0;
+        }
+        var extra = totalLines - visibleLines;
+        return extra > 0 ? extra : 0;
+    }
+
+    function clampOffset(offset as Number, maxOffsetValue as Number) as Number {
+        if (offset < 0) {
+            return 0;
+        }
+        if (offset > maxOffsetValue) {
+            return maxOffsetValue;
+        }
+        return offset;
+    }
+}

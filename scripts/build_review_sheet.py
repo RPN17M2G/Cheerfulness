@@ -208,7 +208,8 @@ def render(data: Dict[str, Any]) -> str:
         "- **C — detail view:** a **Why This Mood?** item in the Options menu "
         "opens a full-screen view with the full sentence plus current vs usual "
         "stress and battery, the same rounded percentages used by the caption, "
-        "time of day, and learning confidence."
+        "per-axis learning status, and a time-of-day plus baseline-readiness "
+        "summary. The body scrolls with UP/DOWN on small displays."
     )
     lines.append(
         "- **Short everywhere:** the plate always uses the `short` form and "
@@ -239,8 +240,9 @@ def render(data: Dict[str, Any]) -> str:
         "metrics) | Mood name + \"forced from menu\" |"
     )
     lines.append(
-        "| No baseline yet (`confidence == 0`) | The `learning` sentence (no "
-        "fake percentages) | \"Still learning your baseline\" |"
+        "| Learning (no axis has 4 observed days) | The `learning` sentence (no "
+        "comparison percentages); label shows \"Learning\" | \"Still learning "
+        "your baseline\" + per-axis progress |"
     )
     lines.append(
         "| Absolute mode | A neutral sentence (no baseline comparison) | "

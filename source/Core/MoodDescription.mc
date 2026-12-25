@@ -38,6 +38,10 @@ module CoreMoodDescription {
     // without these slots are treated as having readings.
     const SNAP_HAS_STRESS = 12;
     const SNAP_HAS_BB = 13;
+    // 1 = the axis has at least four observed days and may show percentages.
+    // Older snapshots without these slots fall back to confidence >= 1.0.
+    const SNAP_READY_STRESS = 14;
+    const SNAP_READY_BB = 15;
 
     const CHAOS_TEXT = "Chaos roll — a random perspective, not your calculated mood.";
     const CHAOS_SHORT = "Chaos roll — not your calculated mood!";
@@ -93,14 +97,20 @@ module CoreMoodDescription {
             return;
         }
 
-        if (_stressConfidence(snapshot) <= 0.0f and
-            _bbConfidence(snapshot) <= 0.0f) {
+        if (!_hasReadyStress(snapshot) and !_hasReadyBB(snapshot)) {
             _setLearning(mood, bucket, dayKey);
             return;
         }
 
         if (!_computeMetric(mood, snapshot, bucket, dayKey)) {
-            _setNeutral(mood, MODE_NEUTRAL, bucket, dayKey);
+            // A ready axis near its usual level would otherwise allow neutral
+            // copy while the other axis is still collecting its first four
+            // days. Show learning copy until that axis catches up.
+            if (_hasPartialLearning(snapshot)) {
+                _setLearning(mood, bucket, dayKey);
+            } else {
+                _setNeutral(mood, MODE_NEUTRAL, bucket, dayKey);
+            }
         }
     }
 
@@ -127,6 +137,19 @@ module CoreMoodDescription {
             return "evening";
         }
         return "night";
+    }
+
+    // The main screen banner shows the mood label normally, but while no axis
+    // has four observed days yet the label is replaced with "Learning" so the
+    // bold word never implies more certainty than the baseline supports.
+    function displayMoodLabel(mood as Number) as String {
+        if (activeMode == MODE_LEARNING) {
+            return "Learning";
+        }
+        if (mood >= 0 and mood < CoreMood.LABELS.size()) {
+            return CoreMood.LABELS[mood] as String;
+        }
+        return "";
     }
 
     // Nearest-5 percentage, clamped to 5-95 so a sentence never shows 0% or a
@@ -243,6 +266,16 @@ module CoreMoodDescription {
             lines.add("Metrics are not used for this quote.");
         } else if (activeMode == MODE_LEARNING) {
             lines.add("Still learning your baseline.");
+            lines.add(_metricLine(
+                "Stress", snapshot,
+                SNAP_STRESS, SNAP_MEAN_STRESS, _stressConfidence(snapshot),
+                _hasReadyStress(snapshot), _hasStressReading(snapshot)
+            ));
+            lines.add(_metricLine(
+                "Battery", snapshot,
+                SNAP_BB, SNAP_MEAN_BB, _bbConfidence(snapshot),
+                _hasReadyBB(snapshot), _hasBBReading(snapshot)
+            ));
             lines.add("Keep opening the widget over a few days.");
         } else if (activeMode == MODE_ABSOLUTE) {
             lines.add("Absolute mode — no personal baseline.");
@@ -256,18 +289,14 @@ module CoreMoodDescription {
             lines.add(_metricLine(
                 "Stress", snapshot,
                 SNAP_STRESS, SNAP_MEAN_STRESS, _stressConfidence(snapshot),
-                _hasStressReading(snapshot)
+                _hasReadyStress(snapshot), _hasStressReading(snapshot)
             ));
             lines.add(_metricLine(
                 "Battery", snapshot,
                 SNAP_BB, SNAP_MEAN_BB, _bbConfidence(snapshot),
-                _hasBBReading(snapshot)
+                _hasReadyBB(snapshot), _hasBBReading(snapshot)
             ));
-            lines.add(
-                _timeOfDay + " · " +
-                _roundValue(_floatAt(snapshot, SNAP_CONFIDENCE, 0.0f) * 100.0f).toString() +
-                "% learned"
-            );
+            lines.add(_timeOfDay + " · " + _baselineStatus(snapshot));
         }
 
         return lines;
@@ -289,37 +318,40 @@ module CoreMoodDescription {
         var bodyBattery = _floatAt(snapshot, SNAP_BB, 0.0f);
         var meanBB = _floatAt(snapshot, SNAP_MEAN_BB, 0.0f);
         var spreadBB = _spread(_floatAt(snapshot, SNAP_SPREAD_BB, 5.0f));
-        var stressConf = _stressConfidence(snapshot);
-        var bbConf = _bbConfidence(snapshot);
 
         var stressDelta = stress - meanStress;
         var bbDelta = bodyBattery - meanBB;
         var stressKnown = _hasStressReading(snapshot);
         var bbKnown = _hasBBReading(snapshot);
-        // An axis only makes a claim when it has its own learned baseline and
-        // a live reading. A missing sensor sample is never treated as a
-        // baseline match.
-        var stressRaw = stressConf > 0.0f and stressKnown
+        var stressReady = _hasReadyStress(snapshot);
+        var bbReady = _hasReadyBB(snapshot);
+        // An axis only makes a percentage claim when it has a full baseline
+        // (four observed days) and a live reading. A partial baseline or a
+        // missing sensor sample is never treated as a baseline match.
+        var stressUsable = stressReady and stressKnown;
+        var bbUsable = bbReady and bbKnown;
+        var stressRaw = stressUsable
             ? _rawPct(stressDelta, meanStress)
             : 0.0f;
-        var bbRaw = bbConf > 0.0f and bbKnown
+        var bbRaw = bbUsable
             ? _rawPct(bbDelta, meanBB)
             : 0.0f;
 
         // Too close to the baseline to claim a direction. Neutral copy wins
         // only when both live readings exist; otherwise a calm/ready claim
         // could be made about a metric we cannot see.
-        if (stressRaw < 5.0f and bbRaw < 5.0f) {
+        if (stressRaw < CoreMoodModel.NOTABLE_PCT and
+            bbRaw < CoreMoodModel.NOTABLE_PCT) {
             if (!stressKnown or !bbKnown) {
                 return _setGeneric(mood, bucket, dayKey);
             }
             return false;
         }
 
-        var stressPct = stressConf > 0.0f and stressKnown
+        var stressPct = stressUsable
             ? roundedPct(stressDelta, meanStress)
             : 0;
-        var bbPct = bbConf > 0.0f and bbKnown
+        var bbPct = bbUsable
             ? roundedPct(bbDelta, meanBB)
             : 0;
         var stressDirection = stressDelta >= 0.0f
@@ -333,7 +365,8 @@ module CoreMoodDescription {
         var time = timeOfDayForBucket(bucket);
 
         // Use the "both" copy when both axes are meaningful and comparable.
-        if (stressRaw >= 5.0f and bbRaw >= 5.0f and
+        if (stressRaw >= CoreMoodModel.NOTABLE_PCT and
+            bbRaw >= CoreMoodModel.NOTABLE_PCT and
             _min(stressZ, bbZ) >= 0.5f * _max(stressZ, bbZ)) {
             var bothIndex = selectIndex(
                 mood,
@@ -356,10 +389,10 @@ module CoreMoodDescription {
         var emphasis = CoreMoodDescriptions.EMPHASIS_STRESS;
         var direction = stressDirection;
 
-        if (stressRaw < 5.0f) {
+        if (stressRaw < CoreMoodModel.NOTABLE_PCT) {
             emphasis = CoreMoodDescriptions.EMPHASIS_ENERGY;
             direction = bbDirection;
-        } else if (bbRaw >= 5.0f and bbZ > stressZ) {
+        } else if (bbRaw >= CoreMoodModel.NOTABLE_PCT and bbZ > stressZ) {
             emphasis = CoreMoodDescriptions.EMPHASIS_ENERGY;
             direction = bbDirection;
         }
@@ -383,7 +416,7 @@ module CoreMoodDescription {
             var altDirection = altEmphasis == CoreMoodDescriptions.EMPHASIS_STRESS
                 ? stressDirection
                 : bbDirection;
-            if (altRaw >= 5.0f) {
+            if (altRaw >= CoreMoodModel.NOTABLE_PCT) {
                 index = selectIndex(
                     mood, altEmphasis, altDirection,
                     CoreMoodDescriptions.DIRECTION_ANY,
@@ -527,6 +560,7 @@ module CoreMoodDescription {
         valueIndex as Number,
         meanIndex as Number,
         confidence as Float,
+        ready as Boolean,
         hasReading as Boolean
     ) as String {
         if (!hasReading) {
@@ -537,12 +571,18 @@ module CoreMoodDescription {
         if (confidence <= 0.0f) {
             return label + " " + rounded + " · no baseline yet";
         }
+        // Four observed days are required before we compare against "usual".
+        // Before that, show the live reading and per-axis learning progress.
+        if (!ready) {
+            var progress = _roundValue(confidence * 100.0f).toString();
+            return label + " " + rounded + " · learning " + progress + "%";
+        }
 
         var mean = _floatAt(snapshot, meanIndex, 0.0f);
         var delta = value - mean;
         var raw = _rawPct(delta, mean);
         var meanText = _roundValue(mean).toString();
-        if (raw < 5.0f) {
+        if (raw < CoreMoodModel.NOTABLE_PCT) {
             return label + " " + rounded + " / usual " + meanText + ": near usual";
         }
 
@@ -550,6 +590,21 @@ module CoreMoodDescription {
         var sign = delta >= 0.0f ? "+" : "-";
         return label + " " + rounded + " / usual " + meanText + ": " +
             sign + pct.toString() + "%";
+    }
+
+    function _baselineStatus(snapshot as Array<Numeric>) as String {
+        var stressReady = _hasReadyStress(snapshot);
+        var bbReady = _hasReadyBB(snapshot);
+        if (stressReady and bbReady) {
+            return "both baselines ready";
+        }
+        if (stressReady) {
+            return "stress baseline ready";
+        }
+        if (bbReady) {
+            return "battery baseline ready";
+        }
+        return "baseline still learning";
     }
 
     // ---------------------------------------------------------------------
@@ -568,6 +623,28 @@ module CoreMoodDescription {
             return true;
         }
         return _numAt(snapshot, SNAP_HAS_BB, 1) > 0;
+    }
+
+    function _hasReadyStress(snapshot as Array<Numeric>) as Boolean {
+        if (snapshot.size() <= SNAP_READY_STRESS) {
+            return _stressConfidence(snapshot) >= 1.0f;
+        }
+        return _numAt(snapshot, SNAP_READY_STRESS, 0) > 0;
+    }
+
+    function _hasReadyBB(snapshot as Array<Numeric>) as Boolean {
+        if (snapshot.size() <= SNAP_READY_BB) {
+            return _bbConfidence(snapshot) >= 1.0f;
+        }
+        return _numAt(snapshot, SNAP_READY_BB, 0) > 0;
+    }
+
+    function _hasPartialLearning(snapshot as Array<Numeric>) as Boolean {
+        var stressPartial = _stressConfidence(snapshot) > 0.0f and
+            !_hasReadyStress(snapshot);
+        var bbPartial = _bbConfidence(snapshot) > 0.0f and
+            !_hasReadyBB(snapshot);
+        return stressPartial or bbPartial;
     }
 
     function _valueOrDash(
@@ -627,16 +704,7 @@ module CoreMoodDescription {
     }
 
     function _rawPct(delta as Float, baseline as Float) as Float {
-        var base = baseline;
-        if (base < 0.0f) {
-            base = -base;
-        }
-        if (base < 1.0f) {
-            base = 1.0f;
-        }
-
-        var absolute = delta < 0.0f ? -delta : delta;
-        return (absolute / base) * 100.0f;
+        return CoreMoodModel.relativePct(delta, baseline);
     }
 
     function _spread(value as Float) as Float {

@@ -309,7 +309,7 @@ class CheerfulnessView extends WatchUi.View {
         deviceContext as Dc,
         screenWidth as Number
     ) as Void {
-        var label = CoreMood.LABELS[moodId];
+        var label = CoreMoodDescription.displayMoodLabel(moodId);
         var centerX = screenWidth / 2;
 
         drawShadowedText(

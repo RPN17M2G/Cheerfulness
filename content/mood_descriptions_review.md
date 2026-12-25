@@ -51,8 +51,8 @@ _14 of 14 approved._
 | [x] | resting_energy_down_02 | energy ↓ | {bbDropPct}% lower charge than usual for {timeOfDay}. Rest up! | {bbDropPct}% low — rest up! |
 | [x] | resting_energy_down_03 | energy ↓ | Running {bbDropPct}% under your {timeOfDay} energy. Refuel and reset! | {bbDropPct}% low — refuel and reset! |
 | [x] | resting_energy_down_04 | energy ↓ | Low battery for this hour: {bbDropPct}% below baseline. Take the hint! | {bbDropPct}% low — take the hint! |
-| [x] | resting_both_down_01 | both ↓↓ | Calm and low: stress {stressDropPct}% down, battery {bbDropPct}% down. Rest well! | Calm and low — rest well! |
-| [x] | resting_both_down_02 | both ↓↓ | Quiet system: {stressDropPct}% less stress, {bbDropPct}% less charge. Enjoy the lull! | Quiet system — enjoy the lull! |
+| [x] | resting_both_down_01 | both ↓↓ | Calm, low battery: stress {stressDropPct}% down, battery {bbDropPct}% down. Rest well! | Calm, battery {bbDropPct}% low — rest! |
+| [x] | resting_both_down_02 | both ↓↓ | Stress {stressDropPct}% down, battery {bbDropPct}% down. A low-power hour — rest well! | Low stress, low battery — recharge! |
 | [x] | resting_neutral_01 | neutral | A calm read for your {timeOfDay}. Nothing to fix — nice! | Calm read — nothing to fix! |
 | [x] | resting_neutral_02 | neutral | Well done staying calm this {timeOfDay}. Keep that streak alive! | Calm streak — keep it alive! |
 | [x] | resting_neutral_03 | neutral | A steady, restful {timeOfDay}. Rest is productive — own it! | Restful hour — own it! |
@@ -70,7 +70,7 @@ _14 of 14 approved._
 | [x] | prime_stress_down_04 | stress ↓ | Calmer by {stressDropPct}% this {timeOfDay}. Take the win and run with it! | {stressDropPct}% calmer — run with it! |
 | [x] | prime_energy_up_01 | energy ↑ | Battery is {bbRisePct}% above your {timeOfDay} baseline. You're charged up! | {bbRisePct}% charged — go! |
 | [x] | prime_energy_up_02 | energy ↑ | {bbRisePct}% more charge than usual for {timeOfDay}. Put it to work! | {bbRisePct}% more charge — use it! |
-| [x] | prime_energy_up_03 | energy ↑ | You're {bbRisePct}% ahead on energy for this hour. Make it count! | {bbRisePct}% ahead — make it count! |
+| [x] | prime_energy_up_03 | energy ↑ | Battery is {bbRisePct}% above your {timeOfDay} baseline. Make it count! | {bbRisePct}% more charge — make it count! |
 | [x] | prime_energy_up_04 | energy ↑ | Charged {bbRisePct}% above your {timeOfDay} norm. Go get it! | {bbRisePct}% charged — go get it! |
 | [x] | prime_both_down_up_01 | both ↓↑ | Calm and charged: stress {stressDropPct}% down, battery {bbRisePct}% up. Ride it! | Calm and charged — ride it! |
 | [x] | prime_both_down_up_02 | both ↓↑ | {stressDropPct}% less stress, {bbRisePct}% more battery than usual. Own the day! | Less stress, more charge — own it! |
@@ -96,7 +96,7 @@ _14 of 14 approved._
 | [x] | burnout_both_up_down_01 | both ↑↓ | Stress {stressRisePct}% up, battery {bbDropPct}% down this {timeOfDay}. Be gentle! | Stress up, battery down — be gentle! |
 | [x] | burnout_both_up_down_02 | both ↑↓ | Heavy load: {stressRisePct}% more stress, {bbDropPct}% less charge. One step at a time! | Heavy load — one step at a time! |
 | [x] | burnout_neutral_01 | neutral | A harder-than-usual {timeOfDay}. Go gently — small steps still count! | Harder hour — go gently! |
-| [x] | burnout_neutral_02 | neutral | You're carrying a lot this {timeOfDay}. Be kind to yourself — you're doing enough! | Carrying a lot — be kind to you! |
+| [x] | burnout_neutral_02 | neutral | You're carrying a lot this {timeOfDay}. Be kind to yourself — you're doing enough! | Carrying a lot — go easy on yourself! |
 | [x] | burnout_neutral_03 | neutral | This {timeOfDay} is asking a lot. Breathe — you don't have to do it all! | Asking a lot — breathe! |
 | [x] | burnout_learning_01 | learning | Still learning your {timeOfDay} rhythm. Take the pressure off — rest is data too! | Learning your rhythm — rest is data! |
 
@@ -112,7 +112,7 @@ _14 of 14 approved._
 | [x] | wired_stress_up_04 | stress ↑ | Stress is running {stressRisePct}% high this hour. Use the edge — don't let it use you! | {stressRisePct}% high — use the edge! |
 | [x] | wired_energy_up_01 | energy ↑ | Battery is {bbRisePct}% above your {timeOfDay} baseline. Ride the wave! | {bbRisePct}% charged — ride the wave! |
 | [x] | wired_energy_up_02 | energy ↑ | {bbRisePct}% more charge than usual for {timeOfDay}. Go make something happen! | {bbRisePct}% more charge — go! |
-| [x] | wired_energy_up_03 | energy ↑ | You're {bbRisePct}% ahead on energy for this hour. Point it at what matters! | {bbRisePct}% ahead — point it well! |
+| [x] | wired_energy_up_03 | energy ↑ | Battery is {bbRisePct}% above your {timeOfDay} baseline. Point it at what matters! | {bbRisePct}% more charge — point it well! |
 | [x] | wired_energy_up_04 | energy ↑ | Charged {bbRisePct}% above your {timeOfDay} norm. Big energy — aim it well! | {bbRisePct}% charged — aim it well! |
 | [x] | wired_both_up_up_01 | both ↑↑ | Charged and switched on: stress {stressRisePct}% up, battery {bbRisePct}% up. Go! | Charged and switched on — go! |
 | [x] | wired_both_up_up_02 | both ↑↑ | {stressRisePct}% more stress, {bbRisePct}% more battery than usual. Channel the buzz! | More stress, more charge — channel it! |
@@ -145,7 +145,7 @@ The quote is the product, so the description never takes quote space.
 ```
 
 - **A — caption plate:** opaque near-black plate at the bottom of the photo. Connect IQ's basic `Dc` has no alpha blending, so an opaque plate is used instead of a translucent scrim.
-- **C — detail view:** a **Why This Mood?** item in the Options menu opens a full-screen view with the full sentence plus current vs usual stress and battery, the same rounded percentages used by the caption, time of day, and learning confidence.
+- **C — detail view:** a **Why This Mood?** item in the Options menu opens a full-screen view with the full sentence plus current vs usual stress and battery, the same rounded percentages used by the caption, per-axis learning status, and a time-of-day plus baseline-readiness summary. The body scrolls with UP/DOWN on small displays.
 - **Short everywhere:** the plate always uses the `short` form and adapts between one and two lines based on measured text width. The long `text` is never shown on the plate.
 - **Stable:** the sentence is deterministic for a given mood, direction, bucket, and day, and is recomputed from the current evaluation, so it does not flicker on redraw and never shows stale numbers.
 
@@ -156,7 +156,7 @@ The quote is the product, so the description never takes quote space.
 | Normal calculated mood | The selected metric sentence | Full sentence + exact numbers |
 | Chaos roll | "Chaos roll — not your calculated mood!" | Explains the chaos roll; no metrics |
 | Forced mood from menu | A neutral sentence for that mood (no metrics) | Mood name + "forced from menu" |
-| No baseline yet (`confidence == 0`) | The `learning` sentence (no fake percentages) | "Still learning your baseline" |
+| Learning (no axis has 4 observed days) | The `learning` sentence (no comparison percentages); label shows "Learning" | "Still learning your baseline" + per-axis progress |
 | Absolute mode | A neutral sentence (no baseline comparison) | Current stress/battery only |
 
 ### Chaos badge

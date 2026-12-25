@@ -30,6 +30,8 @@ module CoreBiometrics {
     const SNAP_CONFIDENCE_BB = 11;
     const SNAP_HAS_STRESS = 12;
     const SNAP_HAS_BB = 13;
+    const SNAP_READY_STRESS = 14;
+    const SNAP_READY_BB = 15;
 
     var _wasChaotic as Boolean = false;
     var _lastResult as Number = -1;
@@ -127,7 +129,7 @@ module CoreBiometrics {
             _lastSnapshot = _makeSnapshot(
                 stress, 0.0f, 0.0f, bodyBattery, 0.0f, 0.0f,
                 0.0f, 0.0f, bucket, dayKey, MODE_ABSOLUTE,
-                hasStress, hasBB
+                hasStress, hasBB, false, false
             );
             target = _classifyMood(
                 stress > stressThreshold().toFloat(), bodyBattery.toNumber()
@@ -173,29 +175,31 @@ module CoreBiometrics {
         var base = CoreMoodBaseline.resolve(bucket);
 
         // base = [meanStress, varianceStress, meanBB, varianceBB,
-        //         confidenceStress, confidenceBB]
+        //         confidenceStress, confidenceBB, readyStress, readyBB]
         var stressConfidence = base[4];
         var bbConfidence = base[5];
-        var fallbackStress = stressConfidence > 0.0f
-            ? base[0]
+        var stressReady = base[6] > 0.5f;
+        var bbReady = base[7] > 0.5f;
+        // A missing reading is not evidence of a personal-level deviation, so
+        // classification falls back to the neutral absolute midpoint. The
+        // snapshot flags let the UI show a dash instead of this placeholder.
+        var currentStress = stress != null
+            ? stress
             : stressThreshold().toFloat();
-        var fallbackBodyBattery = bbConfidence > 0.0f
-            ? base[2]
+        var currentBodyBattery = bodyBattery != null
+            ? bodyBattery
             : BODY_BATTERY_THRESHOLD.toFloat();
-
-        var currentStress = stress != null ? stress : fallbackStress;
-        var currentBodyBattery = bodyBattery != null ? bodyBattery : fallbackBodyBattery;
 
         _lastSnapshot = _makeSnapshot(
             currentStress, base[0], CoreMoodModel.spreadFor(base[1]),
             currentBodyBattery, base[2], CoreMoodModel.spreadFor(base[3]),
             stressConfidence, bbConfidence, bucket, dayKey, MODE_TIME,
-            stress != null, bodyBattery != null
+            stress != null, bodyBattery != null, stressReady, bbReady
         );
 
         var last = CoreMoodBaseline.lastEvaluation();
 
-        var result = CoreMoodModel.classifyAxes(
+        var result = CoreMoodModel.classifyAxesWithPresence(
             currentStress,
             currentBodyBattery,
             base[0],
@@ -209,7 +213,9 @@ module CoreBiometrics {
             last[1],
             last[2],
             dayKey,
-            stressThreshold().toFloat()
+            stressThreshold().toFloat(),
+            stress != null,
+            bodyBattery != null
         );
 
         return result[0] as Number;
@@ -244,7 +250,9 @@ module CoreBiometrics {
         dayKey as Number,
         mode as Number,
         hasStress as Boolean,
-        hasBB as Boolean
+        hasBB as Boolean,
+        stressReady as Boolean,
+        bbReady as Boolean
     ) as Array<Numeric> {
         var result = [] as Array<Numeric>;
         result.add(stress);
@@ -253,7 +261,8 @@ module CoreBiometrics {
         result.add(bodyBattery);
         result.add(meanBB);
         result.add(spreadBB);
-        // Overall confidence for display: how well both axes are known.
+        // Overall confidence kept for compatibility; captions and detail now
+        // use the per-axis confidences and ready flags below.
         result.add((stressConfidence + bbConfidence) * 0.5f);
         result.add(bucket);
         result.add(dayKey);
@@ -262,6 +271,8 @@ module CoreBiometrics {
         result.add(bbConfidence);
         result.add(hasStress ? 1.0f : 0.0f);
         result.add(hasBB ? 1.0f : 0.0f);
+        result.add(stressReady ? 1.0f : 0.0f);
+        result.add(bbReady ? 1.0f : 0.0f);
         return result;
     }
 

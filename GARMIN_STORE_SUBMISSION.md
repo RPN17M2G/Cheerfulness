@@ -48,9 +48,9 @@ Verify:
 - The glance view shows "Cheerfulness" text in the watch face scroll loop
 - Opening the widget shows a mood photo banner, a caption plate, a divider line, and a quote
 - The caption plate sits over the photo and leaves the quote area unchanged
-- "Why This Mood?" shows the full sentence plus current vs. usual stress and battery, the same percentages used by the caption, time of day, and learning confidence
+- "Why This Mood?" shows the full sentence plus current vs. usual stress and battery, the same percentages used by the caption, per-axis learning status, and a time-of-day plus baseline-readiness summary
 - The white `CHAOS` badge appears only when the quote came from a chaos roll
-- UP/DOWN scroll the quote
+- UP/DOWN scroll the quote, and scroll long content in "Why This Mood?" on small displays (BACK or SELECT closes it)
 - SELECT opens the Options menu
 - "Next Quote" advances the quote
 - "Main Screen Text" → "Detail only" removes the caption from the photo and leaves the main screen text-free; "Show caption" restores it

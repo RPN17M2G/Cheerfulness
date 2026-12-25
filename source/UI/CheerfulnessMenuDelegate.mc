@@ -46,9 +46,10 @@ class CheerfulnessMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     private function onWhyThisMood() as Boolean {
+        var detailView = new MoodDetailView();
         WatchUi.pushView(
-            new MoodDetailView(),
-            new MoodDetailDelegate(),
+            detailView,
+            new MoodDetailDelegate(detailView),
             WatchUi.SLIDE_UP
         );
         return true;

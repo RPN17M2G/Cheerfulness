@@ -77,6 +77,34 @@ function descriptionSnapshotWithReadings(
     return result;
 }
 
+function descriptionSnapshotDetailed(
+    stress as Float,
+    meanStress as Float,
+    spreadStress as Float,
+    bodyBattery as Float,
+    meanBB as Float,
+    spreadBB as Float,
+    stressConfidence as Float,
+    bbConfidence as Float,
+    bucket as Number,
+    dayKey as Number,
+    mode as Number,
+    hasStress as Boolean,
+    hasBB as Boolean,
+    stressReady as Boolean,
+    bbReady as Boolean
+) as Array<Numeric> {
+    var result = descriptionSnapshotWithReadings(
+        stress, meanStress, spreadStress,
+        bodyBattery, meanBB, spreadBB,
+        stressConfidence, bbConfidence,
+        bucket, dayKey, mode, hasStress, hasBB
+    );
+    result.add(stressReady ? 1.0f : 0.0f);
+    result.add(bbReady ? 1.0f : 0.0f);
+    return result;
+}
+
 function refreshDescriptionForTest(
     mood as Number,
     stress as Float,
@@ -216,10 +244,15 @@ function testDescriptionBothAxes(logger as Test.Logger) as Boolean {
     var text = refreshDescriptionForTest(
         0, 30.0f, 50.0f, 30.0f, 50.0f, 1.0f, 20, 100
     );
+    var lower = text.toLower();
     Test.assertMessage(text.find("{") == null, "no unresolved placeholders");
     Test.assertMessage(
-        text.find("Calm and low") != null or text.find("Quiet system") != null,
-        "both-axis copy is used when stress and battery move together"
+        lower.find("stress") != null and lower.find("battery") != null,
+        "both-axis copy names both stress and battery: " + text
+    );
+    Test.assertMessage(
+        lower.find("quiet system") == null,
+        "both-axis copy avoids vague system jargon"
     );
     return true;
 }
@@ -354,9 +387,8 @@ function testDetailLinesMatchCaptionPercentage(logger as Test.Logger) as Boolean
         lines[1].find("near usual") != null,
         "small battery delta does not invent a percentage: " + lines[1]
     );
-    Test.assertMessage(
-        lines[2].find("100% learned") != null,
-        "learning confidence is shown: " + lines[2]
+    Test.assertEqual(
+        lines[2], "morning · both baselines ready"
     );
     return true;
 }
@@ -565,6 +597,224 @@ function testAbsoluteModeWithMissingReadingUsesGenericCaption(logger as Test.Log
     );
     var fullLines = CoreMoodDescription.detailLines();
     Test.assertEqual(fullLines[1], "Stress 50 · Battery 50");
+    return true;
+}
+
+(:test)
+function testPartialBaselineUsesLearningCopyAndPerAxisProgress(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            70.0f, 50.0f, 10.0f,
+            70.0f, 50.0f, 10.0f,
+            0.25f, 0.25f, 20, 100, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_LEARNING);
+    Test.assertEqual(CoreMoodDescription.displayMoodLabel(0), "Learning");
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("Still learning") != null,
+        "learning copy is used before four observed days"
+    );
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("%") == null and
+        CoreMoodDescription.activeShort.find("%") == null,
+        "partial baselines do not produce percentage captions"
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines.size(), 4);
+    Test.assertEqual(lines[0], "Still learning your baseline.");
+    Test.assertEqual(lines[1], "Stress 70 · learning 25%");
+    Test.assertEqual(lines[2], "Battery 70 · learning 25%");
+    Test.assertEqual(lines[3], "Keep opening the widget over a few days.");
+    return true;
+}
+
+(:test)
+function testPartialBaselineShowsEachAxisProgressNotAverage(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            70.0f, 50.0f, 10.0f,
+            65.0f, 50.0f, 10.0f,
+            0.75f, 0.5f, 20, 100, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_LEARNING);
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[1], "Stress 70 · learning 75%");
+    Test.assertEqual(lines[2], "Battery 65 · learning 50%");
+    Test.assertMessage(
+        lines[1].find("63%") == null and lines[2].find("63%") == null,
+        "detail never averages the two confidence values"
+    );
+    Test.assertMessage(
+        lines[1].find("learned") == null and lines[2].find("learned") == null,
+        "detail does not print an averaged learned percentage"
+    );
+    return true;
+}
+
+(:test)
+function testOneReadyAxisUsesOnlyItsOwnNumber(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Stress is ready at +20%; battery is only 50% learned with a much larger
+    // raw move. Only the ready axis may produce a caption percentage.
+    CoreMoodDescription.refresh(
+        2, false, false,
+        descriptionSnapshotWithReadings(
+            60.0f, 50.0f, 10.0f,
+            75.0f, 50.0f, 10.0f,
+            1.0f, 0.5f, 20, 100, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_METRIC);
+    Test.assertEqual(CoreMoodDescription.displayMoodLabel(2), "Burnout");
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("20%") != null,
+        "caption uses the ready axis: " + CoreMoodDescription.activeText
+    );
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("50%") == null,
+        "unready axis number never reaches the caption"
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines.size(), 3);
+    Test.assertEqual(lines[0], "Stress 60 / usual 50: +20%");
+    Test.assertEqual(lines[1], "Battery 75 · learning 50%");
+    Test.assertEqual(lines[2], "morning · stress baseline ready");
+    return true;
+}
+
+(:test)
+function testReadyAxisNearUsualWaitsForLearningOtherAxis(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Stress is ready and near usual; battery is only half learned. Neutral
+    // copy would overstate certainty, so the learning state stays until the
+    // battery axis reaches four observed days.
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotWithReadings(
+            50.0f, 50.0f, 10.0f,
+            60.0f, 50.0f, 10.0f,
+            1.0f, 0.5f, 20, 100, 0, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_LEARNING);
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("Still learning") != null,
+        "learning copy is used while the second axis catches up"
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[0], "Still learning your baseline.");
+    Test.assertEqual(lines[1], "Stress 50 / usual 50: near usual");
+    Test.assertEqual(lines[2], "Battery 60 · learning 50%");
+    Test.assertEqual(lines[3], "Keep opening the widget over a few days.");
+    return true;
+}
+
+(:test)
+function testUnlearnedOtherAxisDoesNotBlockNeutralCopy(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Stress is ready and near usual; battery has never produced a baseline
+    // (for example, a stress-only sensor setup). That should allow neutral
+    // copy instead of looking stuck in "learning" forever.
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotAxes(
+            50.0f, 50.0f, 10.0f,
+            70.0f, 0.0f, 10.0f,
+            1.0f, 0.0f, 20, 100, 0
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_NEUTRAL);
+    Test.assertEqual(CoreMoodDescription.displayMoodLabel(0), "Resting");
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[1], "Battery 70 · no baseline yet");
+    Test.assertEqual(lines[2], "morning · stress baseline ready");
+    return true;
+}
+
+(:test)
+function testBorrowedReadyBucketCanShowPercentages(logger as Test.Logger) as Boolean {
+    CoreMoodDescription.clear();
+    // Borrowed slots can have confidence below 1.0 (nearest bucket) while the
+    // source bucket still has four observed days. Those must still show real
+    // percentages instead of staying in learning forever.
+    CoreMoodDescription.refresh(
+        0, false, false,
+        descriptionSnapshotDetailed(
+            40.0f, 50.0f, 10.0f,
+            45.0f, 50.0f, 10.0f,
+            0.6f, 0.4f, 20, 100, 0, true, true, true, true
+        )
+    );
+
+    Test.assertEqual(CoreMoodDescription.activeMode, CoreMoodDescription.MODE_METRIC);
+    Test.assertMessage(
+        CoreMoodDescription.activeText.find("20%") != null,
+        "borrowed ready bucket shows its percentage: " +
+        CoreMoodDescription.activeText
+    );
+    var lines = CoreMoodDescription.detailLines();
+    Test.assertEqual(lines[0], "Stress 40 / usual 50: -20%");
+    Test.assertEqual(lines[1], "Battery 45 / usual 50: -10%");
+    Test.assertEqual(lines[2], "morning · both baselines ready");
+    Test.assertMessage(
+        lines[0].find("learning") == null and lines[1].find("learning") == null,
+        "ready borrowed slots are not labeled as learning"
+    );
+    return true;
+}
+
+(:test)
+function testApprovedCopyAvoidsAmbiguousPhrases(logger as Test.Logger) as Boolean {
+    for (var mood = 0; mood < CoreMoodDescriptions.MOOD_COUNT; mood++) {
+        var texts = CoreMoodDescriptions.TEXTS[mood] as Array<String>;
+        var shorts = CoreMoodDescriptions.SHORTS[mood] as Array<String>;
+        for (var index = 0; index < texts.size(); index++) {
+            var full = texts[index].toLower();
+            var short = shorts[index].toLower();
+            Test.assertMessage(
+                full.find("quiet system") == null and short.find("quiet system") == null,
+                "approved copy avoids vague 'Quiet system'"
+            );
+            Test.assertMessage(
+                full.find("ahead") == null and short.find("ahead") == null,
+                "approved copy never says 'ahead' without a reference"
+            );
+            var fullKind = full.find("be kind to you");
+            Test.assertMessage(
+                short.find("be kind to you") == null and
+                (fullKind == null or full.find("be kind to yourself") == fullKind),
+                "approved copy uses natural phrasing"
+            );
+            Test.assertMessage(
+                full.find("calm and low:") == null,
+                "both-down copy names battery instead of vague 'Calm and low'"
+            );
+        }
+    }
+    return true;
+}
+
+(:test)
+function testDetailScrollClampsToContent(logger as Test.Logger) as Boolean {
+    Test.assertEqual(UiScroll.maxOffset(10, 6), 4);
+    Test.assertEqual(UiScroll.maxOffset(6, 6), 0);
+    Test.assertEqual(UiScroll.maxOffset(4, 6), 0);
+    Test.assertEqual(UiScroll.maxOffset(0, 0), 0);
+    Test.assertEqual(UiScroll.maxOffset(5, 0), 5);
+    Test.assertEqual(UiScroll.clampOffset(-3, 4), 0);
+    Test.assertEqual(UiScroll.clampOffset(2, 4), 2);
+    Test.assertEqual(UiScroll.clampOffset(9, 4), 4);
     return true;
 }
 
